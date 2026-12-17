@@ -78,10 +78,26 @@ function formatCash(value: number): string {
   return cachedCashText;
 }
 
+let cachedSafeTop = 0;
+
+function readSafeAreaTop(): number {
+  if (typeof document === 'undefined') return 0;
+  const root = document.getElementById('hud-root');
+  if (!root) return 0;
+  const parsed = parseFloat(getComputedStyle(root).paddingTop);
+  return Number.isFinite(parsed) ? Math.max(0, parsed - 12) : 0;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('resize', () => {
+    cachedSafeTop = readSafeAreaTop();
+  });
+}
+
 /**
  * Draws the compact top HUD bar (cash, active biome, zone gate progress,
- * and next-truck silhouette + %) pinned to the top edge so it never overlaps
- * mobile virtual joystick controls.
+ * and next-truck silhouette + %) pinned to the top edge with safe-area padding
+ * so it never overlaps notches or mobile virtual joystick controls.
  */
 export function drawHud(
   ctx: CanvasRenderingContext2D,
@@ -92,7 +108,7 @@ export function drawHud(
   const barHeight = 54;
   const barWidth = Math.min(viewportWidth - pad * 2, 760);
   const barX = (viewportWidth - barWidth) / 2;
-  const barY = pad;
+  const barY = pad + cachedSafeTop;
   const compact = barWidth < 460;
 
   ctx.save();

@@ -1,3 +1,4 @@
+import { portal } from './sdk/portal';
 import {
   CHAIN_BASE_CAPACITY,
   CHAIN_MAX_CAPACITY,
@@ -205,11 +206,7 @@ export function tryPurchaseUpgrade(
 }
 
 export function saveGameState(state: GameState): void {
-  try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ version: SAVE_VERSION, ...state }));
-  } catch {
-    // Safe fallback for sandboxed/private iframes on portals
-  }
+  portal.setStorageItem(SAVE_KEY, JSON.stringify({ version: SAVE_VERSION, ...state }));
 }
 
 // ---- Load: read -> migrate -> sanitize ------------------------------------
@@ -228,7 +225,7 @@ const MIGRATIONS: Record<number, (save: RawSave) => RawSave> = {
 
 function readRawSave(): RawSave | null {
   for (const key of [SAVE_KEY, ...LEGACY_SAVE_KEYS]) {
-    const raw = localStorage.getItem(key);
+    const raw = portal.getStorageItem(key);
     if (!raw) continue;
     const parsed: unknown = JSON.parse(raw);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {

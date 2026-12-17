@@ -1,15 +1,12 @@
 import { LEGACY_MUTE_KEYS, MUTE_KEY } from '../config';
+import { portal } from '../sdk/portal';
 
 function readMutePreference(): boolean {
-  try {
-    const current = localStorage.getItem(MUTE_KEY);
-    if (current !== null) return current === '1';
-    for (const key of LEGACY_MUTE_KEYS) {
-      const legacy = localStorage.getItem(key);
-      if (legacy !== null) return legacy === '1';
-    }
-  } catch {
-    // Storage blocked (sandboxed iframe / private mode)
+  const current = portal.getStorageItem(MUTE_KEY);
+  if (current !== null) return current === '1';
+  for (const key of LEGACY_MUTE_KEYS) {
+    const legacy = portal.getStorageItem(key);
+    if (legacy !== null) return legacy === '1';
   }
   return false;
 }
@@ -18,6 +15,7 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private muted = false;
+  private suspendedByHost = false;
   private loopTimer: number | null = null;
   private stepIndex = 0;
 
@@ -55,13 +53,32 @@ class SoundEngine {
 
   setMuted(value: boolean): void {
     this.muted = value;
-    try {
-      localStorage.setItem(MUTE_KEY, value ? '1' : '0');
-    } catch {
-      // Ignore storage errors
+    portal.setStorageItem(MUTE_KEY, value ? '1' : '0');
+    if (this.masterGain && this.ctx) {
+      const effectiveGain = value || this.suspendedByHost ? 0 : 1;
+      this.masterGain.gain.setTargetAtTime(effectiveGain, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  /** Called when the browser tab is hidden or a portal ad begins. */
+  suspendForBackground(): void {
+    this.suspendedByHost = true;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.01);
+    }
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  /** Called when the browser tab returns to foreground or an ad finishes. */
+  resumeFromBackground(): void {
+    this.suspendedByHost = false;
+    if (this.ctx && this.ctx.state === 'suspended' && !this.muted) {
+      this.ctx.resume().catch(() => {});
     }
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(value ? 0 : 1, this.ctx.currentTime, 0.02);
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1, this.ctx.currentTime, 0.02);
     }
   }
 
@@ -78,7 +95,7 @@ class SoundEngine {
     // Subtle low-CPU bass/pulse loop (4-step pattern at ~115 BPM)
     const bassNotes = [65.41, 65.41, 73.42, 82.41]; // C2, C2, D2, E2
     this.loopTimer = window.setInterval(() => {
-      if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+      if (this.muted || this.suspendedByHost || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
       const now = this.ctx.currentTime;
       const freq = bassNotes[this.stepIndex % bassNotes.length];
       this.stepIndex += 1;
@@ -197,8 +214,8 @@ export function initMuteButton(hudRoot: HTMLElement): void {
   btn.setAttribute('aria-label', 'Toggle sound');
   btn.style.cssText = [
     'position:fixed',
-    'top:72px',
-    'left:12px',
+    'top:calc(74px + env(safe-area-inset-top, 0px))',
+    'left:calc(12px + env(safe-area-inset-left, 0px))',
     'width:38px',
     'height:38px',
     'border-radius:10px',

@@ -63,24 +63,51 @@ function boot(): void {
   initMuteButton(hudRoot);
   syncDailyChecklist(state);
 
-  const unlockAudioOnce = () => {
-    sound.unlock();
-    window.removeEventListener('pointerdown', unlockAudioOnce);
-    window.removeEventListener('keydown', unlockAudioOnce);
-  };
-  window.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
-  window.addEventListener('keydown', unlockAudioOnce, { passive: true });
+  let hasStartedGameplay = false;
+  let paused = document.hidden;
 
-  portal.init();
-  portal.gameplayStart();
+  const onFirstUserGesture = () => {
+    sound.unlock();
+    if (!hasStartedGameplay) {
+      hasStartedGameplay = true;
+      if (!paused) portal.gameplayStart();
+    }
+    window.removeEventListener('pointerdown', onFirstUserGesture);
+    window.removeEventListener('keydown', onFirstUserGesture);
+  };
+  window.addEventListener('pointerdown', onFirstUserGesture, { passive: true });
+  window.addEventListener('keydown', onFirstUserGesture, { passive: true });
+
+  void portal.init();
 
   window.addEventListener('pagehide', () => {
     saveGameState(state);
+    portal.gameplayStop();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      paused = true;
+      accumulator = 0;
+      input.reset();
+      saveGameState(state);
+      sound.suspendForBackground();
+      portal.gameplayStop();
+    } else {
+      paused = false;
+      lastTime = performance.now();
+      accumulator = 0;
+      sound.resumeFromBackground();
+      if (hasStartedGameplay) {
+        portal.gameplayStart();
+      }
+    }
   });
 
   let chained: WreckVehicle[] = [];
   let lastTime = performance.now();
   let accumulator = 0;
+  let lastTierIndex = getTruckTierInfo(state).tierIndex;
 
   function step(dt: number): void {
     const bounds = {
@@ -144,6 +171,11 @@ function boot(): void {
           wreckColors,
           count,
         );
+        const newTierIndex = getTruckTierInfo(state).tierIndex;
+        if (unlockedBiome || newTierIndex > lastTierIndex) {
+          lastTierIndex = newTierIndex;
+          portal.happytime();
+        }
         triggerShake(renderer, unlockedBiome ? 10 : 6, unlockedBiome ? 0.32 : 0.2);
       },
       (pad) => {
@@ -158,6 +190,11 @@ function boot(): void {
   function frame(now: number): void {
     // Schedule the next frame first so a single exception can never stop the loop.
     requestAnimationFrame(frame);
+
+    if (paused) {
+      lastTime = now;
+      return;
+    }
 
     const frameDt = Math.min(Math.max(0, (now - lastTime) / 1000), MAX_FRAME_DT);
     lastTime = now;
