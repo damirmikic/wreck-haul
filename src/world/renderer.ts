@@ -1,6 +1,12 @@
 import { UPGRADE_ABSOLUTE_MAX_LEVEL } from '../config';
 import type { GameState } from '../state';
-import { getMagnetRadius, getTruckTierInfo, getUpgradeCap, getUpgradeCost } from '../state';
+import {
+  getMagnetRadius,
+  getMaxTowCapacity,
+  getTruckTierInfo,
+  getUpgradeCap,
+  getUpgradeCost,
+} from '../state';
 import type { TruckState } from '../physics/truck';
 import type { WreckVehicle } from '../physics/chain';
 import type { WorldZones } from './zones';
@@ -67,6 +73,85 @@ export function triggerShake(renderer: Renderer, intensity: number, duration = 0
   renderer.shakeTime = Math.max(renderer.shakeTime, duration);
 }
 
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  let diff = b - a;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
+}
+
+function drawWayfinderArrow(
+  ctx: CanvasRenderingContext2D,
+  originX: number,
+  originY: number,
+  targetX: number,
+  targetY: number,
+  orbitRadius: number,
+  color: string,
+  timeSec: number,
+): void {
+  const dx = targetX - originX;
+  const dy = targetY - originY;
+  const dist = Math.hypot(dx, dy);
+  if (dist < orbitRadius + 40) return;
+
+  const angle = Math.atan2(dy, dx);
+  const pulse = Math.sin(timeSec * 6) * 4;
+  const r = orbitRadius + pulse;
+  const ax = originX + Math.cos(angle) * r;
+  const ay = originY + Math.sin(angle) * r;
+
+  ctx.save();
+  ctx.translate(ax, ay);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(12, 0);
+  ctx.lineTo(-7, -8);
+  ctx.lineTo(-4, 0);
+  ctx.lineTo(-7, 8);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawHintPill(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  accentColor: string,
+  viewportWidth: number,
+  viewportHeight: number,
+): void {
+  ctx.save();
+  ctx.font = '800 12px system-ui';
+  const tw = ctx.measureText(text).width;
+  const pw = Math.min(viewportWidth - 24, tw + 28);
+  const ph = 32;
+  const px = (viewportWidth - pw) / 2;
+  const py = viewportHeight - ph - 18;
+
+  ctx.beginPath();
+  ctx.rect(px, py, pw, ph);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+  ctx.fill();
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, viewportWidth / 2, py + ph / 2);
+  ctx.restore();
+}
+
 export function renderWorld(
   renderer: Renderer,
   truck: TruckState,
@@ -77,11 +162,20 @@ export function renderWorld(
   state: GameState,
   joystick: JoystickVisual | null,
   dt: number,
+  alpha = 1,
 ): void {
   const { ctx } = renderer;
   const w = window.innerWidth;
   const h = window.innerHeight;
   renderer.timeSec += dt;
+
+  // Interpolate truck pose between 60 Hz physics ticks for 120/144 Hz displays
+  const renderTruck: TruckState = {
+    ...truck,
+    x: lerp(truck.prevX, truck.x, alpha),
+    y: lerp(truck.prevY, truck.y, alpha),
+    angle: lerpAngle(truck.prevAngle, truck.angle, alpha),
+  };
 
   // Smooth camera follow clamped to the world with slight preview margin for locked gates
   const worldRight = Math.min(zones.worldWidth, state.unlockedZones * ZONE_WIDTH + 140);
@@ -90,11 +184,11 @@ export function renderWorld(
   const minCamY = Math.min(h / 2, ZONE_HEIGHT / 2);
   const maxCamY = Math.max(minCamY, ZONE_HEIGHT - h / 2);
 
-  const targetCamX = Math.max(minCamX, Math.min(maxCamX, truck.x));
-  const targetCamY = Math.max(minCamY, Math.min(maxCamY, truck.y));
-  const lerp = 1 - Math.exp(-8 * dt);
-  renderer.cameraX += (targetCamX - renderer.cameraX) * lerp;
-  renderer.cameraY += (targetCamY - renderer.cameraY) * lerp;
+  const targetCamX = Math.max(minCamX, Math.min(maxCamX, renderTruck.x));
+  const targetCamY = Math.max(minCamY, Math.min(maxCamY, renderTruck.y));
+  const camFollow = 1 - Math.exp(-8 * dt);
+  renderer.cameraX += (targetCamX - renderer.cameraX) * camFollow;
+  renderer.cameraY += (targetCamY - renderer.cameraY) * camFollow;
 
   let shakeX = 0;
   let shakeY = 0;
@@ -202,9 +296,9 @@ export function renderWorld(
   }
 
   // Rotating magnetic field indicator around truck
-  const magR = getMagnetRadius(state) + truck.radius;
+  const magR = getMagnetRadius(state) + renderTruck.radius;
   ctx.save();
-  ctx.translate(truck.x, truck.y);
+  ctx.translate(renderTruck.x, renderTruck.y);
   ctx.rotate(renderer.timeSec * 0.6);
   ctx.beginPath();
   ctx.arc(0, 0, magR, 0, Math.PI * 2);
@@ -215,17 +309,95 @@ export function renderWorld(
   ctx.setLineDash([]);
   ctx.restore();
 
+  // Interpolated wrecks for smooth 120/144 Hz rendering
+  const renderWrecks = zones.wrecks.map((wr) =>
+    wr.chained
+      ? {
+          ...wr,
+          x: lerp(wr.prevX, wr.x, alpha),
+          y: lerp(wr.prevY, wr.y, alpha),
+          angle: lerpAngle(wr.prevAngle, wr.angle, alpha),
+        }
+      : wr,
+  );
+  const renderChained = renderWrecks.filter((wr) => wr.chained);
+
   // Metallic interlocking tow chain links
-  drawTowChainArt(ctx, truck, chained);
+  drawTowChainArt(ctx, renderTruck, renderChained);
 
   // Detailed multi-part wreck vehicles
-  for (const wreck of zones.wrecks) {
+  for (const wreck of renderWrecks) {
     drawWreckArt(ctx, wreck);
   }
 
   // Detailed multi-part player tow truck (evolves with TRUCK_TIERS)
   const tier = getTruckTierInfo(state);
-  drawTruckArt(ctx, truck, tier.current, tier.tierIndex, renderer.timeSec);
+  drawTruckArt(ctx, renderTruck, tier.current, tier.tierIndex, renderer.timeSec);
+
+  // Contextual onboarding & wayfinder arrow around truck
+  const maxCap = getMaxTowCapacity(state);
+  const crusherCx = pads.crusher.x + pads.crusher.width / 2;
+  const crusherCy = pads.crusher.y + pads.crusher.height / 2;
+  const crusherOffScreen =
+    Math.abs(crusherCx - renderer.cameraX) > w * 0.45 ||
+    Math.abs(crusherCy - renderer.cameraY) > h * 0.45;
+  const isChainFull = chained.length >= maxCap;
+  let hintText: string | null = null;
+  let hintColor = '#ffd166';
+
+  if (isChainFull || (chained.length > 0 && crusherOffScreen)) {
+    drawWayfinderArrow(
+      ctx,
+      renderTruck.x,
+      renderTruck.y,
+      crusherCx,
+      crusherCy,
+      58 * tier.current.bodyScale,
+      '#ffd166',
+      renderer.timeSec,
+    );
+    if (isChainFull) {
+      hintText = 'CHAIN FULL — HAUL TO CRUSHER!';
+      hintColor = '#ffd166';
+    }
+  } else if (chained.length === 0) {
+    let nearest: WreckVehicle | null = null;
+    let nearestDist = Infinity;
+    for (const wr of zones.wrecks) {
+      if (wr.chained) continue;
+      const d = Math.hypot(wr.x - renderTruck.x, wr.y - renderTruck.y);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearest = wr;
+      }
+    }
+    if (nearest && (state.wrecksCrushed < 6 || nearestDist > Math.min(w, h) * 0.48)) {
+      drawWayfinderArrow(
+        ctx,
+        renderTruck.x,
+        renderTruck.y,
+        nearest.x,
+        nearest.y,
+        54 * tier.current.bodyScale,
+        '#38bdf8',
+        renderer.timeSec,
+      );
+    }
+    if (state.wrecksCrushed === 0) {
+      hintText = 'DRIVE OVER WRECKS TO MAGNET-LOCK!';
+      hintColor = '#38bdf8';
+    }
+  }
+
+  const allUpgradesLv1 =
+    state.upgrades.engine === 1 &&
+    state.upgrades.magnet === 1 &&
+    state.upgrades.chain === 1 &&
+    state.upgrades.crusher === 1;
+  if (!hintText && allUpgradesLv1 && state.cash >= 30) {
+    hintText = 'DRIVE OVER A GLOWING PAD TO UPGRADE!';
+    hintColor = '#2ecc71';
+  }
 
   // Particles, scrap debris, sparks, and flying golden coins
   drawParticles(ctx, vfx);
@@ -272,6 +444,9 @@ export function renderWorld(
     ctx.stroke();
   }
 
-  // Top HUD bar
+  // Top HUD bar + contextual onboarding pill
   drawHud(ctx, state, w);
+  if (hintText) {
+    drawHintPill(ctx, hintText, hintColor, w, h);
+  }
 }

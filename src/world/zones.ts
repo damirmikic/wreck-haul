@@ -155,15 +155,19 @@ export function spawnZoneWreck(
     if (!tooCloseToBase && !tooCloseToTruck) break;
   }
 
+  const spawnAngle = Math.random() * Math.PI * 2;
   const wreck: WreckVehicle = {
     id: world.nextWreckId++,
     kind: arch.kind,
     zoneIndex: clampedZone,
     x,
     y,
+    prevX: x,
+    prevY: y,
     vx: 0,
     vy: 0,
-    angle: Math.random() * Math.PI * 2,
+    angle: spawnAngle,
+    prevAngle: spawnAngle,
     width: arch.width,
     height: arch.height,
     weight: arch.weight,

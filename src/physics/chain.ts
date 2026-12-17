@@ -6,9 +6,12 @@ export interface WreckVehicle {
   zoneIndex: number;
   x: number;
   y: number;
+  prevX: number;
+  prevY: number;
   vx: number;
   vy: number;
   angle: number;
+  prevAngle: number;
   width: number;
   height: number;
   weight: number;
@@ -39,13 +42,18 @@ export function collectWrecks(
 export function stepChain(
   truck: TruckState,
   chained: WreckVehicle[],
-  dt: number
+  dt: number,
+  simTime: number
 ) {
   let leader = getHitchPoint(truck);
   const linkSpacing = 34;
 
   for (let i = 0; i < chained.length; i++) {
     const node = chained[i];
+    node.prevX = node.x;
+    node.prevY = node.y;
+    node.prevAngle = node.angle;
+
     const dx = leader.x - node.x;
     const dy = leader.y - node.y;
     const dist = Math.max(0.001, Math.hypot(dx, dy));
@@ -55,10 +63,10 @@ export function stepChain(
     const nx = dx / dist;
     const ny = dy / dist;
 
-    // Perpendicular sway component from truck lateral velocity
+    // Perpendicular sway component driven by deterministic simulation time
     const perpX = -ny;
     const perpY = nx;
-    const sway = Math.sin(performance.now() * 0.008 + i * 1.1) * Math.min(45, Math.hypot(truck.vx, truck.vy) * 0.14);
+    const sway = Math.sin(simTime * 8 + i * 1.1) * Math.min(45, Math.hypot(truck.vx, truck.vy) * 0.14);
 
     node.vx = node.vx * Math.pow(0.04, dt) + (nx * pull + perpX * sway) * dt;
     node.vy = node.vy * Math.pow(0.04, dt) + (ny * pull + perpY * sway) * dt;

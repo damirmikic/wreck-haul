@@ -33,6 +33,7 @@ export interface DailyChecklistState {
   crushedToday: number;
   maxHaulToday: number;
   reachedZone2: boolean;
+  claimedIds: string[];
 }
 
 export interface TruckTier {
@@ -40,14 +41,53 @@ export interface TruckTier {
   name: string;
   requiredCrushes: number;
   bodyScale: number;
+  hitchOffset: number;
+  bonusCapacity: number;
+  speedMultiplier: number;
   color: string;
 }
 
 export const TRUCK_TIERS: TruckTier[] = [
-  { id: 'scout', name: 'Scout Rig', requiredCrushes: 0, bodyScale: 1.0, color: '#f59e0b' },
-  { id: 'iron', name: 'Iron Hauler', requiredCrushes: 20, bodyScale: 1.12, color: '#ea580c' },
-  { id: 'monster', name: 'Monster Hauler', requiredCrushes: 60, bodyScale: 1.24, color: '#dc2626' },
-  { id: 'titan', name: 'Titan Rig', requiredCrushes: 130, bodyScale: 1.36, color: '#a855f7' },
+  {
+    id: 'scout',
+    name: 'Scout Rig',
+    requiredCrushes: 0,
+    bodyScale: 1.0,
+    hitchOffset: 24,
+    bonusCapacity: 0,
+    speedMultiplier: 1.0,
+    color: '#f59e0b',
+  },
+  {
+    id: 'iron',
+    name: 'Iron Hauler',
+    requiredCrushes: 20,
+    bodyScale: 1.12,
+    hitchOffset: 27,
+    bonusCapacity: 1,
+    speedMultiplier: 1.08,
+    color: '#ea580c',
+  },
+  {
+    id: 'monster',
+    name: 'Monster Hauler',
+    requiredCrushes: 60,
+    bodyScale: 1.24,
+    hitchOffset: 30,
+    bonusCapacity: 2,
+    speedMultiplier: 1.16,
+    color: '#dc2626',
+  },
+  {
+    id: 'titan',
+    name: 'Titan Rig',
+    requiredCrushes: 130,
+    bodyScale: 1.36,
+    hitchOffset: 33,
+    bonusCapacity: 3,
+    speedMultiplier: 1.24,
+    color: '#a855f7',
+  },
 ];
 
 export interface GameState {
@@ -76,6 +116,7 @@ export function createDailyState(dateKey = getLocalDateKey()): DailyChecklistSta
     crushedToday: 0,
     maxHaulToday: 0,
     reachedZone2: false,
+    claimedIds: [],
   };
 }
 
@@ -131,8 +172,9 @@ export function getUpgradeCost(key: UpgradeKey, level: number): number {
 
 export function getTruckMaxSpeed(state: GameState): number {
   const lvl = Math.max(0, state.upgrades.engine - 1);
-  // Diminishing returns so top speed stays controllable (~405 px/s at Lv 12)
-  return TRUCK_BASE_SPEED + TRUCK_SPEED_GAIN * Math.pow(lvl, 0.82);
+  const tier = getTruckTierInfo(state).current;
+  // Diminishing returns + truck tier speed perk
+  return (TRUCK_BASE_SPEED + TRUCK_SPEED_GAIN * Math.pow(lvl, 0.82)) * tier.speedMultiplier;
 }
 
 export function getTruckAccel(state: GameState): number {
@@ -148,12 +190,12 @@ export function getMagnetRadius(state: GameState): number {
 
 export function getMaxTowCapacity(state: GameState): number {
   const lvl = Math.max(0, state.upgrades.chain - 1);
-  // Lv1:2, Lv2:3, Lv3:4, Lv4:4, Lv5:5, Lv7:6, Lv9:7, Lv12:8
+  const tier = getTruckTierInfo(state).current;
   const bonus = Math.min(
     CHAIN_MAX_CAPACITY - CHAIN_BASE_CAPACITY,
     Math.floor(lvl * 0.55) + (lvl >= 1 ? 1 : 0),
   );
-  return Math.min(CHAIN_MAX_CAPACITY, CHAIN_BASE_CAPACITY + bonus);
+  return Math.min(CHAIN_MAX_CAPACITY, CHAIN_BASE_CAPACITY + bonus) + tier.bonusCapacity;
 }
 
 export function getCrusherMultiplier(state: GameState): number {
@@ -269,6 +311,9 @@ function sanitize(save: RawSave): GameState {
 
   const today = getLocalDateKey();
   const rawDaily = save.daily && typeof save.daily === 'object' ? (save.daily as RawSave) : null;
+  const rawClaimed = Array.isArray(rawDaily?.claimedIds)
+    ? rawDaily.claimedIds.filter((id): id is string => typeof id === 'string')
+    : [];
   const daily =
     rawDaily && rawDaily.dateKey === today
       ? {
@@ -276,6 +321,7 @@ function sanitize(save: RawSave): GameState {
           crushedToday: int(rawDaily.crushedToday, 0, 0, BIG),
           maxHaulToday: int(rawDaily.maxHaulToday, 0, 0, 999),
           reachedZone2: rawDaily.reachedZone2 === true,
+          claimedIds: rawClaimed,
         }
       : createDailyState(today);
 

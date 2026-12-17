@@ -8,15 +8,29 @@ import type { MoveInput } from '../input';
 export interface TruckState {
   x: number;
   y: number;
+  prevX: number;
+  prevY: number;
   vx: number;
   vy: number;
   angle: number;
+  prevAngle: number;
   radius: number;
   hitchOffset: number;
 }
 
 export function createTruck(x: number, y: number): TruckState {
-  return { x, y, vx: 0, vy: 0, angle: 0, radius: 22, hitchOffset: 20 };
+  return {
+    x,
+    y,
+    prevX: x,
+    prevY: y,
+    vx: 0,
+    vy: 0,
+    angle: 0,
+    prevAngle: 0,
+    radius: 22,
+    hitchOffset: 24,
+  };
 }
 
 export function stepTruck(
@@ -29,6 +43,11 @@ export function stepTruck(
   towedWeight: number,
   bounds: { width: number; height: number },
 ): void {
+  // Snapshot previous pose for 120/144 Hz render interpolation
+  truck.prevX = truck.x;
+  truck.prevY = truck.y;
+  truck.prevAngle = truck.angle;
+
   // Heavier vehicles (bus, container, tank) apply stronger drag, mitigated by Engine Torque
   const effectiveWeight = towedWeight / (1 + torqueLevel * TRUCK_TORQUE_MITIGATION);
   const dragPenalty = Math.max(

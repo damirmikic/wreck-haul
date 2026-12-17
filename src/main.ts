@@ -107,9 +107,14 @@ function boot(): void {
   let chained: WreckVehicle[] = [];
   let lastTime = performance.now();
   let accumulator = 0;
+  let simTime = 0;
   let lastTierIndex = getTruckTierInfo(state).tierIndex;
 
   function step(dt: number): void {
+    simTime += dt;
+    const tierInfo = getTruckTierInfo(state);
+    truck.hitchOffset = tierInfo.current.hitchOffset;
+
     const bounds = {
       width: state.unlockedZones * ZONE_WIDTH,
       height: ZONE_HEIGHT,
@@ -151,9 +156,8 @@ function boot(): void {
       }
     }
     recordHaulSize(state, chained.length);
-    stepChain(truck, chained, dt);
+    stepChain(truck, chained, dt, simTime);
 
-    const tierInfo = getTruckTierInfo(state);
     updateVfx(vfx, truck.x, truck.y, truck.vx, truck.vy, truck.angle, tierInfo.current.bodyScale, dt);
 
     updatePads(
@@ -171,9 +175,20 @@ function boot(): void {
           wreckColors,
           count,
         );
-        const newTierIndex = getTruckTierInfo(state).tierIndex;
-        if (unlockedBiome || newTierIndex > lastTierIndex) {
-          lastTierIndex = newTierIndex;
+        const updatedTier = getTruckTierInfo(state);
+        if (updatedTier.tierIndex > lastTierIndex) {
+          lastTierIndex = updatedTier.tierIndex;
+          spawnUpgradeBurst(vfx, truck.x, truck.y, updatedTier.current.color);
+          pads.feedbacks.push({
+            x: truck.x,
+            y: truck.y - 44,
+            text: `NEW TRUCK: ${updatedTier.current.name.toUpperCase()}!`,
+            color: updatedTier.current.color,
+            life: 1.8,
+            maxLife: 1.8,
+          });
+          portal.happytime();
+        } else if (unlockedBiome) {
           portal.happytime();
         }
         triggerShake(renderer, unlockedBiome ? 10 : 6, unlockedBiome ? 0.32 : 0.2);
@@ -219,6 +234,7 @@ function boot(): void {
         state,
         input.getJoystickVisual(),
         frameDt,
+        accumulator / FIXED_DT,
       );
     } catch (err) {
       reportFrameError(err);
