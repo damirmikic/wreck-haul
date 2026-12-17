@@ -9,7 +9,7 @@ import type { TruckState } from '../physics/truck';
 import type { WreckVehicle } from '../physics/chain';
 import type { BiomeDef, WorldZones } from './zones';
 import { advanceZoneProgress, spawnZoneWreck } from './zones';
-import { playCrushSfx, playUpgradeSfx } from '../audio/sfx';
+import { sound } from '../audio/sfx';
 
 export interface UpgradePad {
   key: UpgradeKey;
@@ -156,7 +156,7 @@ export function updatePads(
     const unlockedBiome = advanceZoneProgress(state, zones, count);
     saveGameState(state);
 
-    playCrushSfx();
+    sound.playCrush();
 
     pads.feedbacks.push({
       x: c.x + c.width / 2,
@@ -168,7 +168,7 @@ export function updatePads(
     });
 
     if (unlockedBiome) {
-      playUpgradeSfx();
+      sound.playZoneUnlock();
       pads.feedbacks.push({
         x: c.x + c.width / 2,
         y: c.y - 26,
@@ -197,7 +197,7 @@ export function updatePads(
       if (result.purchased) {
         pad.cooldown = PAD_COOLDOWN_SEC;
         pad.pulse = 1;
-        playUpgradeSfx();
+        sound.playUpgrade();
         pads.feedbacks.push({
           x: pad.x,
           y: pad.y - pad.radius,

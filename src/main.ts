@@ -12,7 +12,7 @@ import { createWorldZones, ZONE_HEIGHT, ZONE_WIDTH, ZONES } from './world/zones'
 import { createPads, updatePads } from './world/pads';
 import { createRenderer, renderWorld, triggerShake } from './world/renderer';
 import { initDailyChecklist, syncDailyChecklist } from './ui/daily';
-import { initAudio } from './audio/sfx';
+import { initMuteButton, sound } from './audio/sfx';
 import { portal } from './sdk/portal';
 
 const FIXED_DT = 1 / 60;
@@ -33,8 +33,17 @@ function boot(): void {
   const renderer = createRenderer(canvas, truck.x, truck.y);
 
   initDailyChecklist(hudRoot);
+  initMuteButton(hudRoot);
   syncDailyChecklist(state);
-  initAudio();
+
+  const unlockAudioOnce = () => {
+    sound.unlock();
+    window.removeEventListener('pointerdown', unlockAudioOnce);
+    window.removeEventListener('keydown', unlockAudioOnce);
+  };
+  window.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
+  window.addEventListener('keydown', unlockAudioOnce, { passive: true });
+
   portal.init();
   portal.gameplayStart();
 
@@ -69,12 +78,16 @@ function boot(): void {
       Math.min(Math.min(state.unlockedZones, ZONES.length) - 1, Math.floor(truck.x / ZONE_WIDTH)),
     );
 
+    const prevChainedCount = chained.length;
     chained = collectWrecks(
       truck,
       zones.wrecks,
       getMagnetRadius(state),
       getMaxTowCapacity(state),
     );
+    if (chained.length > prevChainedCount) {
+      sound.playLock();
+    }
     recordHaulSize(state, chained.length);
     stepChain(truck, chained, dt);
 
