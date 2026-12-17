@@ -14,6 +14,7 @@ import {
   getTruckMaxSpeed,
   getTruckTierInfo,
   loadGameState,
+  performPrestige,
   recordHaulSize,
   saveGameState,
 } from './state';
@@ -29,6 +30,7 @@ import {
   ZONES,
 } from './world/zones';
 import { createPads, updatePads } from './world/pads';
+import { createDrones, syncDroneCount, updateDrones } from './world/drones';
 import { createRenderer, renderWorld, triggerShake } from './world/renderer';
 import {
   createVfxState,
@@ -40,6 +42,7 @@ import {
   updateVfx,
 } from './world/vfx';
 import { initDailyChecklist, syncDailyChecklist } from './ui/daily';
+import { initVictoryModal } from './ui/victory';
 import { initMuteButton, initNitroButton, sound } from './audio/sfx';
 import { portal } from './sdk/portal';
 
@@ -66,10 +69,38 @@ function boot(): void {
   const state = loadGameState();
   const input = new InputController(canvas);
   const truck = createTruck(600, 600);
-  const zones = createWorldZones(state.unlockedZones);
+  let zones = createWorldZones(state.unlockedZones);
   const pads = createPads();
+  const drones = createDrones(state.helperDrones);
   const vfx = createVfxState();
   const renderer = createRenderer(canvas, truck.x, truck.y);
+
+  const victoryModal = initVictoryModal(hudRoot, () => {
+    performPrestige(state);
+    zones = createWorldZones(state.unlockedZones);
+    syncDroneCount(drones, 0);
+    chained = [];
+    truck.x = 600;
+    truck.y = 600;
+    truck.prevX = 600;
+    truck.prevY = 600;
+    truck.vx = 0;
+    truck.vy = 0;
+    lastTierIndex = 0;
+    nitroCharge = 1;
+    sound.playZoneUnlock();
+    portal.happytime();
+    spawnUpgradeBurst(vfx, truck.x, truck.y, '#facc15');
+    pads.feedbacks.push({
+      x: truck.x,
+      y: truck.y - 44,
+      text: `★ PRESTIGE ${state.prestigeLevel} STARTED!`,
+      color: '#facc15',
+      life: 2.0,
+      maxLife: 2.0,
+    });
+    syncDailyChecklist(state);
+  });
 
   initDailyChecklist(hudRoot);
   initMuteButton(hudRoot);
@@ -237,6 +268,18 @@ function boot(): void {
 
     updateVfx(vfx, truck.x, truck.y, truck.vx, truck.vy, truck.angle, tierInfo.current.bodyScale, dt);
 
+    updateDrones(drones, zones, pads, state, dt, (dx, dy, payout, wreckColor) => {
+      spawnCrushBurst(vfx, dx, dy, [wreckColor], 1);
+      pads.feedbacks.push({
+        x: dx,
+        y: dy - 28,
+        text: `+$${payout} (DRONE)`,
+        color: '#22d3ee',
+        life: 0.8,
+        maxLife: 0.8,
+      });
+    });
+
     updatePads(
       pads,
       truck,
@@ -268,6 +311,20 @@ function boot(): void {
       (pad) => {
         spawnUpgradeBurst(vfx, pad.x, pad.y, pad.accentColor);
         triggerShake(renderer, 3.5, 0.12);
+      },
+      (completedJustNow) => {
+        if (completedJustNow) {
+          spawnUpgradeBurst(vfx, pads.megaProjectPad.x, pads.megaProjectPad.y, '#facc15');
+          triggerShake(renderer, 11, 0.4);
+          portal.happytime();
+        }
+        input.reset();
+        victoryModal.show(state);
+      },
+      (newCount) => {
+        syncDroneCount(drones, newCount);
+        spawnUpgradeBurst(vfx, pads.dronePad.x, pads.dronePad.y, '#22d3ee');
+        triggerShake(renderer, 4, 0.14);
       },
     );
 
@@ -302,6 +359,7 @@ function boot(): void {
         chained,
         zones,
         pads,
+        drones,
         vfx,
         state,
         input.getJoystickVisual(),

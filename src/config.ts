@@ -84,3 +84,15 @@ export const CRATE_RESPAWN_MAX_SEC = 16;
 
 export const HIGHWAY_BOOST_RECT = { x: 1200, y: 504, width: 1200, height: 190 } as const;
 export const HIGHWAY_SPEED_MULT = 1.35;
+
+// ---- Endgame: Mega-Project, Prestige & Helper Drones -----------------------
+export const MEGA_PROJECT_STAGES = [
+  { name: 'ROCKET FRAME', baseCost: 15_000 },
+  { name: 'THRUSTERS', baseCost: 45_000 },
+  { name: 'LAUNCH CORE', baseCost: 120_000 },
+] as const;
+
+export const PRESTIGE_CASH_BONUS_PER_STAR = 0.5; // +50% permanent cash per prestige star
+
+export const MAX_HELPER_DRONES = 3;
+export const DRONE_COSTS = [8_000, 32_000, 95_000] as const;

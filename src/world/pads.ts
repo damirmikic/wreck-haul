@@ -3,6 +3,7 @@ import {
   FORWARD_CHUTE_RECT,
   FULL_LOAD_BONUS,
   MEGA_HAUL_BONUS_PER_CAR,
+  MEGA_PROJECT_STAGES,
   PAD_COOLDOWN_SEC,
 } from '../config';
 import type { GameState, UpgradeKey } from '../state';
@@ -11,6 +12,8 @@ import {
   getMaxTowCapacity,
   recordCrushedCars,
   saveGameState,
+  tryBuyHelperDrone,
+  tryFundMegaProject,
   tryPurchaseUpgrade,
 } from '../state';
 import type { TruckState } from '../physics/truck';
@@ -50,10 +53,21 @@ export interface CrusherZone {
   label?: string;
 }
 
+export interface SpecialPad {
+  x: number;
+  y: number;
+  radius: number;
+  cooldown: number;
+  pulse: number;
+  wasInside: boolean;
+}
+
 export interface WorldPads {
   upgradePads: UpgradePad[];
   crusher: CrusherZone;
   forwardChute: CrusherZone;
+  megaProjectPad: SpecialPad;
+  dronePad: SpecialPad;
   wasInCrusher: boolean;
   wasInForwardChute: boolean;
   feedbacks: FloatingFeedback[];
@@ -65,6 +79,8 @@ export function createPads(): WorldPads {
   return {
     crusher: { ...CRUSHER_RECT, label: 'CRUSHER' },
     forwardChute: { ...FORWARD_CHUTE_RECT, label: 'DOCK CHUTE' },
+    megaProjectPad: { x: 600, y: 465, radius: 50, cooldown: 0, pulse: 0, wasInside: false },
+    dronePad: { x: 740, y: 590, radius: 44, cooldown: 0, pulse: 0, wasInside: false },
     wasInCrusher: false,
     wasInForwardChute: false,
     upgradePads: [
@@ -137,6 +153,8 @@ export function updatePads(
     dropY: number,
   ) => void,
   onUpgrade?: (pad: UpgradePad, newLevel: number) => void,
+  onMegaProjectOpen?: (completedJustNow: boolean) => void,
+  onBuyDrone?: (count: number) => void,
 ): void {
   // Update floating confirmation texts
   for (let i = pads.feedbacks.length - 1; i >= 0; i--) {
@@ -274,6 +292,66 @@ export function updatePads(
           maxLife: 0.95,
         });
         onUpgrade?.(pad, result.newLevel);
+      }
+    }
+  }
+
+  // Check Mini-Hauler Drone Pad (unlocked at Zone 2+)
+  const dp = pads.dronePad;
+  if (dp.cooldown > 0) dp.cooldown = Math.max(0, dp.cooldown - dt);
+  if (dp.pulse > 0) dp.pulse = Math.max(0, dp.pulse - dt / PULSE_DURATION_SEC);
+  if (state.unlockedZones >= 2) {
+    const dist = Math.hypot(truck.x - dp.x, truck.y - dp.y);
+    if (dist <= dp.radius + truck.radius * 0.4 && dp.cooldown <= 0) {
+      const res = tryBuyHelperDrone(state);
+      if (res.purchased) {
+        dp.cooldown = 0.8;
+        dp.pulse = 1;
+        sound.playZoneUnlock();
+        pads.feedbacks.push({
+          x: dp.x,
+          y: dp.y - dp.radius,
+          text: `DRONE #${res.count} DEPLOYED!`,
+          color: '#22d3ee',
+          life: 1.25,
+          maxLife: 1.25,
+        });
+        onBuyDrone?.(res.count);
+      }
+    }
+  }
+
+  // Check Scrap Rocket Mega-Project / Prestige Pad (unlocked at Zone 4)
+  const mp = pads.megaProjectPad;
+  if (mp.cooldown > 0) mp.cooldown = Math.max(0, mp.cooldown - dt);
+  if (mp.pulse > 0) mp.pulse = Math.max(0, mp.pulse - dt / PULSE_DURATION_SEC);
+  if (state.unlockedZones >= 4) {
+    const inside = Math.hypot(truck.x - mp.x, truck.y - mp.y) <= mp.radius + truck.radius * 0.35;
+    const justEntered = inside && !mp.wasInside;
+    mp.wasInside = inside;
+
+    if (state.megaProjectStage >= MEGA_PROJECT_STAGES.length) {
+      // Re-open Victory/Prestige modal whenever the player drives onto the completed pad
+      if (justEntered) {
+        onMegaProjectOpen?.(false);
+      }
+    } else if (inside && mp.cooldown <= 0) {
+      const res = tryFundMegaProject(state);
+      if (res.funded) {
+        mp.cooldown = 0.85;
+        mp.pulse = 1;
+        sound.playZoneUnlock();
+        pads.feedbacks.push({
+          x: mp.x,
+          y: mp.y - mp.radius - 6,
+          text: res.completed ? '🚀 ROCKET LAUNCHED!' : `BUILT: ${res.stageName}!`,
+          color: '#facc15',
+          life: 1.5,
+          maxLife: 1.5,
+        });
+        if (res.completed) {
+          onMegaProjectOpen?.(true);
+        }
       }
     }
   }

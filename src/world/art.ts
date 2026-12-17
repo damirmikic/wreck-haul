@@ -1,9 +1,11 @@
+import { MAX_HELPER_DRONES, MEGA_PROJECT_STAGES } from '../config';
 import type { TruckState } from '../physics/truck';
 import { getHitchPoint } from '../physics/truck';
 import type { WreckVehicle } from '../physics/chain';
 import type { TruckTier, UpgradeKey } from '../state';
-import type { CrusherZone, UpgradePad } from './pads';
+import type { CrusherZone, SpecialPad, UpgradePad } from './pads';
 import { PAD_COOLDOWN_SEC } from './pads';
+import type { HelperDrone } from './drones';
 import type { ScrapCrate } from './zones';
 
 // ---- Deterministic PRNG for procedural ground tiles -------------------------
@@ -792,5 +794,235 @@ export function drawTruckArt(
   ctx.lineWidth = 2;
   ctx.strokeRect(-hl, -hw, len, wid);
 
+  ctx.restore();
+}
+
+// ---- Mega-Project (Scrap Rocket / Prestige Pad) ----------------------------
+export function drawMegaProjectPadArt(
+  ctx: CanvasRenderingContext2D,
+  pad: SpecialPad,
+  stage: number,
+  nextCost: number | null,
+  cash: number,
+  timeSec: number,
+): void {
+  const completed = stage >= MEGA_PROJECT_STAGES.length;
+  const canAfford = !completed && nextCost !== null && cash >= nextCost;
+  ctx.save();
+
+  // Pulse ring on stage build
+  if (pad.pulse > 0) {
+    const t = 1 - pad.pulse;
+    ctx.beginPath();
+    ctx.arc(pad.x, pad.y, pad.radius + t * 38, 0, Math.PI * 2);
+    ctx.strokeStyle = '#facc15';
+    ctx.globalAlpha = pad.pulse;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Golden beacon ring when affordable or ready to prestige
+  if (canAfford || completed) {
+    const glow = 0.5 + 0.5 * Math.sin(timeSec * 5);
+    ctx.beginPath();
+    ctx.arc(pad.x, pad.y, pad.radius + 6 + glow * 4, 0, Math.PI * 2);
+    ctx.strokeStyle = '#facc15';
+    ctx.globalAlpha = 0.28 + glow * 0.35;
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Launchpad disc
+  ctx.beginPath();
+  ctx.arc(pad.x, pad.y, pad.radius, 0, Math.PI * 2);
+  ctx.fillStyle = '#0f172a';
+  ctx.fill();
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = completed || canAfford ? '#facc15' : '#64748b';
+  ctx.stroke();
+
+  // Visual Scrap Rocket construction progress
+  ctx.save();
+  ctx.translate(pad.x, pad.y - 14);
+  if (stage >= 1) {
+    // Stage 1: Launch gantry base
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(-14, 2, 28, 6);
+  }
+  if (stage >= 2) {
+    // Stage 2: Rocket hull & fins
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(-6, -12, 12, 14);
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.moveTo(-6, -2);
+    ctx.lineTo(-12, 4);
+    ctx.lineTo(-6, 4);
+    ctx.moveTo(6, -2);
+    ctx.lineTo(12, 4);
+    ctx.lineTo(6, 4);
+    ctx.fill();
+  }
+  if (stage >= 3) {
+    // Stage 3: Golden nosecone + thruster glow
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(0, -22);
+    ctx.lineTo(-6, -12);
+    ctx.lineTo(6, -12);
+    ctx.closePath();
+    ctx.fill();
+  } else if (stage === 0) {
+    ctx.font = '800 16px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🚀', 0, -4);
+  }
+  ctx.restore();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fef08a';
+  ctx.font = '900 9.5px system-ui';
+  ctx.fillText(completed ? '★ PRESTIGE' : 'SCRAP ROCKET', pad.x, pad.y + 4);
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '700 9px system-ui';
+  ctx.fillText(
+    completed ? 'DRIVE ON TO LAUNCH' : `Stage ${stage}/${MEGA_PROJECT_STAGES.length}`,
+    pad.x,
+    pad.y + 16,
+  );
+
+  ctx.fillStyle = completed ? '#4ade80' : canAfford ? '#ffd166' : '#94a3b8';
+  ctx.font = '900 11px system-ui';
+  ctx.fillText(
+    completed ? 'READY!' : nextCost !== null ? `$${nextCost.toLocaleString()}` : 'MAX',
+    pad.x,
+    pad.y + 29,
+  );
+
+  ctx.restore();
+}
+
+// ---- Mini-Hauler Drone Pad & Autonomous Drone Art --------------------------
+export function drawDronePadArt(
+  ctx: CanvasRenderingContext2D,
+  pad: SpecialPad,
+  count: number,
+  nextCost: number | null,
+  cash: number,
+  timeSec: number,
+): void {
+  const isMaxed = count >= MAX_HELPER_DRONES || nextCost === null;
+  const canAfford = !isMaxed && cash >= nextCost;
+  ctx.save();
+
+  if (pad.pulse > 0) {
+    const t = 1 - pad.pulse;
+    ctx.beginPath();
+    ctx.arc(pad.x, pad.y, pad.radius + t * 28, 0, Math.PI * 2);
+    ctx.strokeStyle = '#22d3ee';
+    ctx.globalAlpha = pad.pulse;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  if (canAfford) {
+    const glow = 0.5 + 0.5 * Math.sin(timeSec * 5.5);
+    ctx.beginPath();
+    ctx.arc(pad.x, pad.y, pad.radius + 5 + glow * 3, 0, Math.PI * 2);
+    ctx.strokeStyle = '#22d3ee';
+    ctx.globalAlpha = 0.24 + glow * 0.28;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.beginPath();
+  ctx.arc(pad.x, pad.y, pad.radius, 0, Math.PI * 2);
+  ctx.fillStyle = '#0f172a';
+  ctx.fill();
+  ctx.lineWidth = canAfford ? 3.5 : 2;
+  ctx.strokeStyle = canAfford ? '#22d3ee' : isMaxed ? '#a855f7' : '#475569';
+  ctx.stroke();
+
+  // Mini drone icon
+  ctx.fillStyle = canAfford ? '#22d3ee' : '#94a3b8';
+  ctx.fillRect(pad.x - 8, pad.y - 24, 16, 10);
+  ctx.fillStyle = '#fde047';
+  ctx.beginPath();
+  ctx.arc(pad.x, pad.y - 19, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 9px system-ui';
+  ctx.fillText('AI DRONE', pad.x, pad.y - 3);
+  ctx.fillStyle = '#22d3ee';
+  ctx.font = '700 9.5px system-ui';
+  ctx.fillText(`${count}/${MAX_HELPER_DRONES}`, pad.x, pad.y + 9);
+  ctx.fillStyle = isMaxed ? '#c084fc' : canAfford ? '#ffd166' : '#94a3b8';
+  ctx.font = '800 10.5px system-ui';
+  ctx.fillText(isMaxed ? 'MAX' : `$${nextCost.toLocaleString()}`, pad.x, pad.y + 22);
+
+  ctx.restore();
+}
+
+export function drawDroneArt(
+  ctx: CanvasRenderingContext2D,
+  drone: HelperDrone,
+  carriedWreck: WreckVehicle | undefined,
+  timeSec: number,
+): void {
+  // Cyan tractor beam to carried wreck
+  if (carriedWreck) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.78)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(drone.x, drone.y);
+    ctx.lineTo(carriedWreck.x, carriedWreck.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.translate(drone.x, drone.y);
+  ctx.rotate(drone.angle);
+
+  // Drop shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.fillRect(-12, -8, 28, 20);
+
+  // 4 mini wheels
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-11, -11, 8, 4);
+  ctx.fillRect(3, -11, 8, 4);
+  ctx.fillRect(-11, 7, 8, 4);
+  ctx.fillRect(3, 7, 8, 4);
+
+  // Compact cyan autonomous buggy hull
+  ctx.fillStyle = '#0891b2';
+  ctx.fillRect(-13, -9, 26, 18);
+  ctx.fillStyle = '#22d3ee';
+  ctx.fillRect(-9, -6, 18, 12);
+
+  // Spinning/pulsing beacon
+  const flash = Math.sin(timeSec * 14 + drone.id) > 0;
+  ctx.fillStyle = flash ? '#fde047' : '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(2, 0, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(-13, -9, 26, 18);
   ctx.restore();
 }

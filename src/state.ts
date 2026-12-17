@@ -3,10 +3,14 @@ import {
   CHAIN_BASE_CAPACITY,
   CHAIN_MAX_CAPACITY,
   CRUSHER_MULT_PER_LEVEL,
+  DRONE_COSTS,
   LEGACY_SAVE_KEYS,
   MAGNET_BASE_RADIUS,
   MAGNET_GROWTH_RATE,
   MAGNET_MAX_BONUS_RADIUS,
+  MAX_HELPER_DRONES,
+  MEGA_PROJECT_STAGES,
+  PRESTIGE_CASH_BONUS_PER_STAR,
   SAVE_KEY,
   SAVE_VERSION,
   TRUCK_ACCEL_GAIN,
@@ -99,6 +103,9 @@ export interface GameState {
   zoneProgress: number; // 0..1 progress toward next biome gate
   upgrades: UpgradeLevels;
   daily: DailyChecklistState;
+  prestigeLevel: number; // 0, 1, 2... (+50% permanent cash per star)
+  megaProjectStage: number; // 0..MEGA_PROJECT_STAGES.length
+  helperDrones: number; // 0..MAX_HELPER_DRONES
 }
 
 const UPGRADE_KEYS: UpgradeKey[] = ['engine', 'magnet', 'chain', 'crusher'];
@@ -135,6 +142,9 @@ export function createGameState(): GameState {
       crusher: 1,
     },
     daily: createDailyState(),
+    prestigeLevel: 0,
+    megaProjectStage: 0,
+    helperDrones: 0,
   };
 }
 
@@ -199,7 +209,81 @@ export function getMaxTowCapacity(state: GameState): number {
 }
 
 export function getCrusherMultiplier(state: GameState): number {
-  return 1 + (state.upgrades.crusher - 1) * CRUSHER_MULT_PER_LEVEL;
+  const prestigeMult = 1 + state.prestigeLevel * PRESTIGE_CASH_BONUS_PER_STAR;
+  return (1 + (state.upgrades.crusher - 1) * CRUSHER_MULT_PER_LEVEL) * prestigeMult;
+}
+
+export function getPrestigeMultiplier(state: GameState): number {
+  return 1 + state.prestigeLevel * PRESTIGE_CASH_BONUS_PER_STAR;
+}
+
+export function getPrestigeSkinColor(prestigeLevel: number, defaultColor: string): string {
+  if (prestigeLevel >= 3) return '#f472b6'; // Plasma Magenta
+  if (prestigeLevel === 2) return '#22d3ee'; // Cyber Neon
+  if (prestigeLevel === 1) return '#facc15'; // Gold Chrome
+  return defaultColor;
+}
+
+export function getMegaProjectCost(state: GameState): number | null {
+  const stage = MEGA_PROJECT_STAGES[state.megaProjectStage];
+  if (!stage) return null;
+  const prestigeScale = Math.pow(1.6, state.prestigeLevel);
+  return Math.round(stage.baseCost * prestigeScale);
+}
+
+export function tryFundMegaProject(state: GameState): {
+  funded: boolean;
+  completed: boolean;
+  stageName: string;
+} {
+  const stage = MEGA_PROJECT_STAGES[state.megaProjectStage];
+  const cost = getMegaProjectCost(state);
+  if (!stage || cost === null || state.cash < cost) {
+    return { funded: false, completed: false, stageName: stage?.name ?? 'COMPLETE' };
+  }
+  state.cash -= cost;
+  state.megaProjectStage += 1;
+  saveGameState(state);
+  return {
+    funded: true,
+    completed: state.megaProjectStage >= MEGA_PROJECT_STAGES.length,
+    stageName: stage.name,
+  };
+}
+
+export function performPrestige(state: GameState): void {
+  state.prestigeLevel += 1;
+  state.cash = 0;
+  state.totalEarned = 0;
+  state.wrecksCrushed = 0;
+  state.zoneIndex = 0;
+  state.unlockedZones = 1;
+  state.zoneProgress = 0;
+  state.megaProjectStage = 0;
+  state.helperDrones = 0;
+  state.upgrades = {
+    engine: 1,
+    magnet: 1,
+    chain: 1,
+    crusher: 1,
+  };
+  saveGameState(state);
+}
+
+export function getNextDroneCost(state: GameState): number | null {
+  if (state.helperDrones >= MAX_HELPER_DRONES) return null;
+  return DRONE_COSTS[state.helperDrones] ?? null;
+}
+
+export function tryBuyHelperDrone(state: GameState): { purchased: boolean; count: number } {
+  const cost = getNextDroneCost(state);
+  if (cost === null || state.cash < cost) {
+    return { purchased: false, count: state.helperDrones };
+  }
+  state.cash -= cost;
+  state.helperDrones += 1;
+  saveGameState(state);
+  return { purchased: true, count: state.helperDrones };
 }
 
 export function getTruckTierInfo(state: GameState): {
@@ -336,6 +420,9 @@ function sanitize(save: RawSave): GameState {
     zoneProgress: num(save.zoneProgress, 0, 0, 1),
     upgrades,
     daily,
+    prestigeLevel: int(save.prestigeLevel, 0, 0, 99),
+    megaProjectStage: int(save.megaProjectStage, 0, 0, MEGA_PROJECT_STAGES.length),
+    helperDrones: int(save.helperDrones, 0, 0, MAX_HELPER_DRONES),
   };
 }
 

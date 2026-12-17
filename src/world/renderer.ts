@@ -3,6 +3,9 @@ import type { GameState } from '../state';
 import {
   getMagnetRadius,
   getMaxTowCapacity,
+  getMegaProjectCost,
+  getNextDroneCost,
+  getPrestigeSkinColor,
   getTruckTierInfo,
   getUpgradeCap,
   getUpgradeCost,
@@ -12,11 +15,15 @@ import type { WreckVehicle } from '../physics/chain';
 import type { WorldZones } from './zones';
 import { ZONE_HEIGHT, ZONE_WIDTH, ZONES } from './zones';
 import type { WorldPads } from './pads';
+import type { HelperDrone } from './drones';
 import {
   createBiomePatterns,
   drawBiomeLandmarks,
   drawCrateArt,
   drawCrusherArt,
+  drawDroneArt,
+  drawDronePadArt,
+  drawMegaProjectPadArt,
   drawTowChainArt,
   drawTruckArt,
   drawUpgradePadArt,
@@ -159,6 +166,7 @@ export function renderWorld(
   chained: WreckVehicle[],
   zones: WorldZones,
   pads: WorldPads,
+  drones: HelperDrone[],
   vfx: VfxState,
   state: GameState,
   joystick: JoystickVisual | null,
@@ -310,6 +318,28 @@ export function renderWorld(
     );
   }
 
+  // Mini-Hauler Drone Bay Pad (Zone 2+) & Scrap Rocket Mega-Project Pad (Zone 4)
+  if (state.unlockedZones >= 2) {
+    drawDronePadArt(
+      ctx,
+      pads.dronePad,
+      state.helperDrones,
+      getNextDroneCost(state),
+      state.cash,
+      renderer.timeSec,
+    );
+  }
+  if (state.unlockedZones >= 4) {
+    drawMegaProjectPadArt(
+      ctx,
+      pads.megaProjectPad,
+      state.megaProjectStage,
+      getMegaProjectCost(state),
+      state.cash,
+      renderer.timeSec,
+    );
+  }
+
   // Rotating magnetic field indicator around truck
   const magR = getMagnetRadius(state) + renderTruck.radius;
   ctx.save();
@@ -345,9 +375,22 @@ export function renderWorld(
     drawWreckArt(ctx, wreck, renderer.timeSec);
   }
 
-  // Detailed multi-part player tow truck (evolves with TRUCK_TIERS)
+  // Autonomous Mini-Hauler Drones
+  for (const drone of drones) {
+    const carried =
+      drone.carryingWreckId !== null
+        ? renderWrecks.find((w) => w.id === drone.carryingWreckId)
+        : undefined;
+    drawDroneArt(ctx, drone, carried, renderer.timeSec);
+  }
+
+  // Detailed multi-part player tow truck (evolves with TRUCK_TIERS + Prestige skin)
   const tier = getTruckTierInfo(state);
-  drawTruckArt(ctx, renderTruck, tier.current, tier.tierIndex, renderer.timeSec);
+  const skinnedTier = {
+    ...tier.current,
+    color: getPrestigeSkinColor(state.prestigeLevel, tier.current.color),
+  };
+  drawTruckArt(ctx, renderTruck, skinnedTier, tier.tierIndex, renderer.timeSec);
 
   // Dedicated golden wayfinder arrow for any active untowed Golden Wreck
   const goldenTarget = zones.wrecks.find((wr) => wr.golden && !wr.chained);

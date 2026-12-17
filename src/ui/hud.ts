@@ -1,5 +1,5 @@
 import type { GameState } from '../state';
-import { getTruckTierInfo } from '../state';
+import { getPrestigeMultiplier, getTruckTierInfo } from '../state';
 import { ZONES } from '../world/zones';
 
 const hasNativeRoundRect =
@@ -148,7 +148,18 @@ export function drawHud(
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#ffd166';
   ctx.font = compact ? '900 16px system-ui' : '900 19px system-ui';
-  ctx.fillText(formatCash(state.cash), cashX, barY + barHeight / 2);
+  const cashY = state.prestigeLevel > 0 ? barY + 21 : barY + barHeight / 2;
+  ctx.fillText(formatCash(state.cash), cashX, cashY);
+
+  if (state.prestigeLevel > 0) {
+    ctx.fillStyle = '#facc15';
+    ctx.font = '800 10px system-ui';
+    ctx.fillText(
+      `★${state.prestigeLevel} (×${getPrestigeMultiplier(state).toFixed(1)})`,
+      cashX,
+      barY + 39,
+    );
+  }
 
   // 2) Active Biome + Zone Gate Progress (center)
   const activeZone = ZONES[state.zoneIndex] ?? ZONES[0];
