@@ -2,11 +2,15 @@ import { getHitchPoint, TruckState } from "./truck";
 
 export interface WreckVehicle {
   id: number;
+  kind: string;
+  zoneIndex: number;
   x: number;
   y: number;
   vx: number;
   vy: number;
   angle: number;
+  width: number;
+  height: number;
   weight: number;
   value: number;
   color: string;

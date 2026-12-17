@@ -7,11 +7,28 @@ export interface UpgradeLevels {
   crusher: number;
 }
 
+export interface TruckTier {
+  id: string;
+  name: string;
+  requiredCrushes: number;
+  bodyScale: number;
+  color: string;
+}
+
+export const TRUCK_TIERS: TruckTier[] = [
+  { id: 'scout', name: 'Scout Rig', requiredCrushes: 0, bodyScale: 1.0, color: '#f59e0b' },
+  { id: 'iron', name: 'Iron Hauler', requiredCrushes: 10, bodyScale: 1.12, color: '#ea580c' },
+  { id: 'monster', name: 'Monster Hauler', requiredCrushes: 30, bodyScale: 1.24, color: '#dc2626' },
+  { id: 'titan', name: 'Titan Rig', requiredCrushes: 65, bodyScale: 1.36, color: '#a855f7' },
+];
+
 export interface GameState {
   cash: number;
   totalEarned: number;
   wrecksCrushed: number;
-  unlockedZoneIndex: number;
+  zoneIndex: number; // 0..3 active biome
+  unlockedZones: number; // 1..4 (starts at 1 = Scrapyard)
+  zoneProgress: number; // 0..1 progress toward next biome gate
   upgrades: UpgradeLevels;
 }
 
@@ -29,7 +46,9 @@ export function createGameState(): GameState {
     cash: 0,
     totalEarned: 0,
     wrecksCrushed: 0,
-    unlockedZoneIndex: 0,
+    zoneIndex: 0,
+    unlockedZones: 1,
+    zoneProgress: 0,
     upgrades: {
       engine: 1,
       magnet: 1,
@@ -56,11 +75,52 @@ export function getMagnetRadius(state: GameState): number {
 }
 
 export function getMaxTowCapacity(state: GameState): number {
-  return 1 + Math.floor((state.upgrades.chain - 1) / 2);
+  return 1 + state.upgrades.chain;
 }
 
 export function getCrusherMultiplier(state: GameState): number {
   return 1 + (state.upgrades.crusher - 1) * 0.25;
+}
+
+export function getTruckTierInfo(state: GameState): {
+  tierIndex: number;
+  current: TruckTier;
+  next: TruckTier | null;
+  progress: number;
+} {
+  let tierIndex = 0;
+  for (let i = TRUCK_TIERS.length - 1; i >= 0; i--) {
+    if (state.wrecksCrushed >= TRUCK_TIERS[i].requiredCrushes) {
+      tierIndex = i;
+      break;
+    }
+  }
+  const current = TRUCK_TIERS[tierIndex];
+  const next = TRUCK_TIERS[tierIndex + 1] ?? null;
+  if (!next) {
+    return { tierIndex, current, next: null, progress: 1 };
+  }
+  const span = Math.max(1, next.requiredCrushes - current.requiredCrushes);
+  const progress = Math.max(
+    0,
+    Math.min(1, (state.wrecksCrushed - current.requiredCrushes) / span),
+  );
+  return { tierIndex, current, next, progress };
+}
+
+export function tryPurchaseUpgrade(
+  state: GameState,
+  key: UpgradeKey,
+): { purchased: boolean; newLevel: number; cost: number } {
+  const currentLevel = state.upgrades[key];
+  const cost = getUpgradeCost(key, currentLevel);
+  if (state.cash < cost) {
+    return { purchased: false, newLevel: currentLevel, cost };
+  }
+  state.cash -= cost;
+  state.upgrades[key] = currentLevel + 1;
+  saveGameState(state);
+  return { purchased: true, newLevel: state.upgrades[key], cost };
 }
 
 export function saveGameState(state: GameState): void {
@@ -75,11 +135,21 @@ export function loadGameState(): GameState | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<GameState>;
+    const parsed = JSON.parse(raw) as Partial<GameState> & { unlockedZoneIndex?: number };
     const defaults = createGameState();
+    const migratedUnlocked =
+      typeof parsed.unlockedZones === 'number'
+        ? parsed.unlockedZones
+        : typeof parsed.unlockedZoneIndex === 'number'
+          ? parsed.unlockedZoneIndex + 1
+          : defaults.unlockedZones;
+
     return {
       ...defaults,
       ...parsed,
+      zoneIndex: Math.max(0, Math.min(3, parsed.zoneIndex ?? defaults.zoneIndex)),
+      unlockedZones: Math.max(1, Math.min(4, migratedUnlocked)),
+      zoneProgress: Math.max(0, Math.min(1, parsed.zoneProgress ?? defaults.zoneProgress)),
       upgrades: {
         ...defaults.upgrades,
         ...(parsed.upgrades ?? {}),

@@ -19,12 +19,14 @@ export function stepTruck(
   input: MoveInput,
   dt: number,
   torqueLevel: number,
-  chainCount: number,
+  towedWeight: number,
   bounds: { width: number; height: number }
 ) {
   const maxSpeed = 250 + torqueLevel * 28;
   const accel = 780 + torqueLevel * 95;
-  const dragPenalty = Math.max(0.72, 1 - chainCount * 0.03);
+  // Heavier vehicles (bus, container, tank) apply noticeably stronger drag, mitigated by Engine Torque
+  const effectiveWeight = towedWeight / (1 + torqueLevel * 0.14);
+  const dragPenalty = Math.max(0.45, 1 / (1 + effectiveWeight * 0.085));
 
   const targetVx = input.x * maxSpeed * dragPenalty;
   const targetVy = input.y * maxSpeed * dragPenalty;

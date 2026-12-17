@@ -8,10 +8,9 @@ import {
 } from './state';
 import { createTruck, stepTruck } from './physics/truck';
 import { collectWrecks, stepChain, type WreckVehicle } from './physics/chain';
-import { createWorldZones, ZONE_HEIGHT, ZONE_WIDTH } from './world/zones';
+import { createWorldZones, ZONE_HEIGHT, ZONE_WIDTH, ZONES } from './world/zones';
 import { createPads, updatePads } from './world/pads';
 import { createRenderer, renderWorld, triggerShake } from './world/renderer';
-import { initHud, updateHud } from './ui/hud';
 import { initDailyTasks } from './ui/daily';
 import { initAudio } from './audio/sfx';
 import { portal } from './sdk/portal';
@@ -29,12 +28,11 @@ function boot(): void {
   const state = loadGameState() ?? createGameState();
   const input = new InputController(canvas);
   const truck = createTruck(600, 600);
-  const zones = createWorldZones();
+  const zones = createWorldZones(state.unlockedZones);
   const pads = createPads();
   const renderer = createRenderer(canvas, truck.x, truck.y);
   const daily = initDailyTasks(hudRoot);
 
-  initHud(hudRoot);
   initAudio();
   portal.init();
   portal.gameplayStart();
@@ -46,17 +44,25 @@ function boot(): void {
 
   function step(dt: number): void {
     const bounds = {
-      width: (state.unlockedZoneIndex + 1) * ZONE_WIDTH,
+      width: state.unlockedZones * ZONE_WIDTH,
       height: ZONE_HEIGHT,
     };
+
+    const towedWeight = chained.reduce((sum, w) => sum + w.weight, 0);
 
     stepTruck(
       truck,
       input.getMoveVector(),
       dt,
       state.upgrades.engine - 1,
-      chained.length,
+      towedWeight,
       bounds,
+    );
+
+    // Track active biome based on truck's horizontal position
+    state.zoneIndex = Math.max(
+      0,
+      Math.min(Math.min(state.unlockedZones, ZONES.length) - 1, Math.floor(truck.x / ZONE_WIDTH)),
     );
 
     chained = collectWrecks(
@@ -67,9 +73,21 @@ function boot(): void {
     );
     stepChain(truck, chained, dt);
 
-    updatePads(pads, truck, chained, state, daily, dt, () => {
-      triggerShake(renderer, 6, 0.2);
-    });
+    updatePads(
+      pads,
+      truck,
+      chained,
+      zones,
+      state,
+      daily,
+      dt,
+      (_payout, _count, unlockedBiome) => {
+        triggerShake(renderer, unlockedBiome ? 10 : 6, unlockedBiome ? 0.32 : 0.2);
+      },
+      () => {
+        triggerShake(renderer, 3.5, 0.12);
+      },
+    );
 
     saveTimer += dt;
     if (saveTimer >= 2) {
@@ -98,7 +116,6 @@ function boot(): void {
       input.getJoystickVisual(),
       frameDt,
     );
-    updateHud(state, zones);
     requestAnimationFrame(frame);
   }
 

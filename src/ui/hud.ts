@@ -1,41 +1,157 @@
 import type { GameState } from '../state';
-import type { WorldZones } from '../world/zones';
+import { getTruckTierInfo } from '../state';
+import { ZONES } from '../world/zones';
 
-let cashEl: HTMLElement | null = null;
-let zoneEl: HTMLElement | null = null;
-let silhouetteEl: HTMLElement | null = null;
-
-export function initHud(root: HTMLElement): void {
-  const bar = document.createElement('div');
-  bar.style.cssText =
-    'display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;';
-
-  cashEl = document.createElement('div');
-  cashEl.style.cssText =
-    'background:rgba(15,23,42,0.82);padding:8px 14px;border-radius:10px;font-weight:700;font-size:18px;color:#ffd166;';
-
-  zoneEl = document.createElement('div');
-  zoneEl.style.cssText =
-    'background:rgba(15,23,42,0.82);padding:8px 14px;border-radius:10px;font-size:13px;color:#e2e8f0;';
-
-  silhouetteEl = document.createElement('div');
-  silhouetteEl.style.cssText =
-    'background:rgba(15,23,42,0.82);padding:8px 12px;border-radius:10px;font-size:12px;color:#94a3b8;';
-
-  bar.append(cashEl, zoneEl, silhouetteEl);
-  root.appendChild(bar);
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
 }
 
-export function updateHud(state: GameState, zones: WorldZones): void {
-  if (cashEl) {
-    cashEl.textContent = `$${state.cash.toLocaleString()}`;
+function drawTruckSilhouette(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  progress: number,
+  accentColor: string,
+): void {
+  const drawShape = () => {
+    // Truck cab + flatbed tow rig silhouette
+    ctx.beginPath();
+    // Bed
+    ctx.rect(x, y + height * 0.32, width * 0.56, height * 0.36);
+    // Cab
+    ctx.rect(x + width * 0.56, y + height * 0.14, width * 0.34, height * 0.54);
+    // Hood
+    ctx.rect(x + width * 0.88, y + height * 0.34, width * 0.12, height * 0.34);
+    // Rear & front wheels
+    ctx.moveTo(x + width * 0.24, y + height * 0.78);
+    ctx.arc(x + width * 0.2, y + height * 0.78, height * 0.19, 0, Math.PI * 2);
+    ctx.moveTo(x + width * 0.82, y + height * 0.78);
+    ctx.arc(x + width * 0.78, y + height * 0.78, height * 0.19, 0, Math.PI * 2);
+  };
+
+  // Dark locked silhouette base
+  ctx.save();
+  drawShape();
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
+  ctx.fill();
+
+  // Filled progress clip from left to right
+  ctx.clip();
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(x, y, width * Math.max(0, Math.min(1, progress)), height);
+  ctx.restore();
+}
+
+/**
+ * Draws the compact top HUD bar (cash, active biome, zone gate progress,
+ * and next-truck silhouette + %) pinned to the top edge so it never overlaps
+ * mobile virtual joystick controls.
+ */
+export function drawHud(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  viewportWidth: number,
+): void {
+  const pad = 10;
+  const barHeight = 52;
+  const barWidth = Math.min(viewportWidth - pad * 2, 760);
+  const barX = (viewportWidth - barWidth) / 2;
+  const barY = pad;
+  const compact = barWidth < 460;
+
+  ctx.save();
+
+  // Top bar container
+  drawRoundedRect(ctx, barX, barY, barWidth, barHeight, 12);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // 1) Cash (left)
+  const cashX = barX + 14;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffd166';
+  ctx.font = compact ? 'bold 16px system-ui' : 'bold 19px system-ui';
+  ctx.fillText(`$${state.cash.toLocaleString()}`, cashX, barY + barHeight / 2);
+
+  // 2) Active Biome + Zone Gate Progress (center)
+  const activeZone = ZONES[state.zoneIndex] ?? ZONES[0];
+  const nextZone = ZONES[state.unlockedZones] ?? null;
+  const centerX = barX + barWidth * 0.46;
+  const progressBarW = compact ? 110 : 190;
+  const progressBarH = 7;
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = compact ? 'bold 11px system-ui' : 'bold 12px system-ui';
+  ctx.fillText(
+    `Z${state.zoneIndex + 1}/${ZONES.length} ${activeZone.name}`,
+    centerX,
+    barY + 17,
+  );
+
+  // Zone progress track
+  const pX = centerX - progressBarW / 2;
+  const pY = barY + 28;
+  drawRoundedRect(ctx, pX, pY, progressBarW, progressBarH, 4);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fill();
+
+  const fillW = Math.max(0, Math.min(1, state.zoneProgress)) * progressBarW;
+  if (fillW > 0) {
+    drawRoundedRect(ctx, pX, pY, Math.max(6, fillW), progressBarH, 4);
+    ctx.fillStyle = nextZone ? nextZone.accentColor : '#2ecc71';
+    ctx.fill();
   }
-  if (zoneEl) {
-    const current = zones.biomes[state.unlockedZoneIndex] ?? zones.biomes[0];
-    zoneEl.textContent = `Zone ${state.unlockedZoneIndex + 1}/${zones.biomes.length}: ${current.name}`;
-  }
-  if (silhouetteEl) {
-    const { engine, magnet, chain, crusher } = state.upgrades;
-    silhouetteEl.textContent = `ENG ${engine} · MAG ${magnet} · CHN ${chain} · CRS ${crusher}`;
-  }
+
+  ctx.font = '600 9px system-ui';
+  ctx.fillStyle = '#94a3b8';
+  const gateText = nextZone
+    ? `Gate ${Math.round(state.zoneProgress * 100)}% · $${nextZone.unlockCost}`
+    : 'All Zones Unlocked';
+  ctx.fillText(gateText, centerX, barY + 44);
+
+  // 3) Next-Truck Silhouette + Percentage (right)
+  const tier = getTruckTierInfo(state);
+  const rightEdge = barX + barWidth - 12;
+  const pct = Math.round(tier.progress * 100);
+  const silW = compact ? 36 : 44;
+  const silH = 22;
+  const silX = rightEdge - silW - (compact ? 40 : 54);
+  const silY = barY + 9;
+
+  drawTruckSilhouette(
+    ctx,
+    silX,
+    silY,
+    silW,
+    silH,
+    tier.progress,
+    tier.next ? tier.next.color : tier.current.color,
+  );
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 12px system-ui';
+  ctx.fillText(tier.next ? `${pct}%` : 'MAX', rightEdge, barY + 20);
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '600 9px system-ui';
+  const tierLabel = tier.next ? `Next: ${tier.next.name}` : tier.current.name;
+  ctx.fillText(tierLabel, rightEdge, barY + 40);
+
+  ctx.restore();
 }
