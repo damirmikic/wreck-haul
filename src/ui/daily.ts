@@ -1,74 +1,105 @@
-export type DailyTaskType = 'crush' | 'earn' | 'upgrade';
+import type { GameState } from '../state';
+import { ensureCurrentDaily, saveGameState } from '../state';
 
-export interface DailyTask {
+export interface DailyTaskView {
   id: string;
-  type: DailyTaskType;
   label: string;
-  target: number;
   progress: number;
-  claimed: boolean;
+  target: number;
+  done: boolean;
 }
 
-export interface DailyState {
-  dateKey: string;
-  tasks: DailyTask[];
-}
+let containerEl: HTMLDivElement | null = null;
+let lastRenderKey = '';
 
-const DAILY_STORAGE_KEY = 'wreck_haul_daily_v1';
+export function getDailyTasks(state: GameState): DailyTaskView[] {
+  const crushProg = Math.min(20, state.daily.crushedToday);
+  const haulProg = Math.min(5, state.daily.maxHaulToday);
+  const zone2Done = state.daily.reachedZone2 || state.zoneIndex >= 1 || state.unlockedZones >= 2;
 
-function getTodayKey(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function createDefaultTasks(): DailyTask[] {
   return [
-    { id: 'd1', type: 'crush', label: 'Crush 10 wrecks', target: 10, progress: 0, claimed: false },
-    { id: 'd2', type: 'earn', label: 'Earn $500 cash', target: 500, progress: 0, claimed: false },
-    { id: 'd3', type: 'upgrade', label: 'Buy 3 upgrades', target: 3, progress: 0, claimed: false },
+    {
+      id: 'crush_20',
+      label: 'Crush 20 cars',
+      progress: crushProg,
+      target: 20,
+      done: crushProg >= 20,
+    },
+    {
+      id: 'haul_5',
+      label: 'Haul 5 at once',
+      progress: haulProg,
+      target: 5,
+      done: haulProg >= 5,
+    },
+    {
+      id: 'reach_zone_2',
+      label: 'Reach Zone 2',
+      progress: zone2Done ? 1 : 0,
+      target: 1,
+      done: zone2Done,
+    },
   ];
 }
 
-function loadOrResetDaily(): DailyState {
-  const today = getTodayKey();
-  try {
-    const raw = localStorage.getItem(DAILY_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as DailyState;
-      if (parsed.dateKey === today && Array.isArray(parsed.tasks)) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  const fresh: DailyState = { dateKey: today, tasks: createDefaultTasks() };
-  saveDaily(fresh);
-  return fresh;
+export function initDailyChecklist(hudRoot: HTMLElement): void {
+  if (containerEl) return;
+  const el = document.createElement('div');
+  el.id = 'daily-checklist';
+  el.style.cssText = [
+    'position:fixed',
+    'top:72px',
+    'right:12px',
+    'width:196px',
+    'background:rgba(15,23,42,0.82)',
+    'border:1px solid rgba(148,163,184,0.22)',
+    'border-radius:10px',
+    'padding:8px 10px',
+    'color:#f8fafc',
+    'font-size:11px',
+    'line-height:1.35',
+    'pointer-events:none',
+    'backdrop-filter:blur(4px)',
+  ].join(';');
+  hudRoot.appendChild(el);
+  containerEl = el;
+  lastRenderKey = '';
 }
 
-function saveDaily(daily: DailyState): void {
-  try {
-    localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify(daily));
-  } catch {
-    // Ignore storage errors
-  }
-}
+export function syncDailyChecklist(state: GameState): void {
+  const resetHappened = ensureCurrentDaily(state);
 
-export function initDailyTasks(_hudRoot: HTMLElement): DailyState {
-  return loadOrResetDaily();
-}
+  let changed = resetHappened;
+  if (!state.daily.reachedZone2 && (state.zoneIndex >= 1 || state.unlockedZones >= 2)) {
+    state.daily.reachedZone2 = true;
+    changed = true;
+  }
 
-export function recordDailyProgress(daily: DailyState, type: DailyTaskType, amount: number): void {
-  if (daily.dateKey !== getTodayKey()) {
-    daily.dateKey = getTodayKey();
-    daily.tasks = createDefaultTasks();
+  if (changed) {
+    saveGameState(state);
   }
-  let changed = false;
-  for (const task of daily.tasks) {
-    if (task.type === type && task.progress < task.target) {
-      task.progress = Math.min(task.target, task.progress + amount);
-      changed = true;
-    }
-  }
-  if (changed) saveDaily(daily);
+
+  if (!containerEl) return;
+
+  const tasks = getDailyTasks(state);
+  const renderKey = `${state.daily.dateKey}|${tasks.map((t) => `${t.progress}/${t.target}`).join(',')}`;
+  if (renderKey === lastRenderKey) return;
+  lastRenderKey = renderKey;
+
+  const completedCount = tasks.filter((t) => t.done).length;
+  containerEl.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;font-weight:700;color:#ffd166;font-size:11px;">
+      <span>DAILY TASKS</span>
+      <span style="color:#94a3b8;font-weight:600;">${completedCount}/3</span>
+    </div>
+    ${tasks
+      .map(
+        (t) => `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:2px 0;color:${t.done ? '#4ade80' : '#e2e8f0'};">
+        <span style="text-decoration:${t.done ? 'line-through' : 'none'};">${t.done ? '✓' : '○'} ${t.label}</span>
+        <span style="font-variant-numeric:tabular-nums;color:${t.done ? '#4ade80' : '#94a3b8'};">${t.progress}/${t.target}</span>
+      </div>`,
+      )
+      .join('')}
+  `;
 }

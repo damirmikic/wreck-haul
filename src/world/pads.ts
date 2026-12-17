@@ -1,11 +1,14 @@
 import type { GameState, UpgradeKey } from '../state';
-import { getCrusherMultiplier, saveGameState, tryPurchaseUpgrade } from '../state';
+import {
+  getCrusherMultiplier,
+  recordCrushedCars,
+  saveGameState,
+  tryPurchaseUpgrade,
+} from '../state';
 import type { TruckState } from '../physics/truck';
 import type { WreckVehicle } from '../physics/chain';
 import type { BiomeDef, WorldZones } from './zones';
 import { advanceZoneProgress, spawnZoneWreck } from './zones';
-import type { DailyState } from '../ui/daily';
-import { recordDailyProgress } from '../ui/daily';
 import { playCrushSfx, playUpgradeSfx } from '../audio/sfx';
 
 export interface UpgradePad {
@@ -104,7 +107,6 @@ export function updatePads(
   chained: WreckVehicle[],
   zones: WorldZones,
   state: GameState,
-  daily: DailyState,
   dt: number,
   onCrush?: (payout: number, count: number, unlockedBiome: BiomeDef | null) => void,
   onUpgrade?: (pad: UpgradePad, newLevel: number) => void,
@@ -149,12 +151,11 @@ export function updatePads(
     state.cash += payout;
     state.totalEarned += payout;
     state.wrecksCrushed += count;
+    recordCrushedCars(state, count);
 
     const unlockedBiome = advanceZoneProgress(state, zones, count);
     saveGameState(state);
 
-    recordDailyProgress(daily, 'crush', count);
-    recordDailyProgress(daily, 'earn', payout);
     playCrushSfx();
 
     pads.feedbacks.push({
@@ -196,7 +197,6 @@ export function updatePads(
       if (result.purchased) {
         pad.cooldown = PAD_COOLDOWN_SEC;
         pad.pulse = 1;
-        recordDailyProgress(daily, 'upgrade', 1);
         playUpgradeSfx();
         pads.feedbacks.push({
           x: pad.x,

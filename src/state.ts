@@ -7,6 +7,13 @@ export interface UpgradeLevels {
   crusher: number;
 }
 
+export interface DailyChecklistState {
+  dateKey: string; // Local calendar date YYYY-MM-DD
+  crushedToday: number;
+  maxHaulToday: number;
+  reachedZone2: boolean;
+}
+
 export interface TruckTier {
   id: string;
   name: string;
@@ -30,6 +37,7 @@ export interface GameState {
   unlockedZones: number; // 1..4 (starts at 1 = Scrapyard)
   zoneProgress: number; // 0..1 progress toward next biome gate
   upgrades: UpgradeLevels;
+  daily: DailyChecklistState;
 }
 
 const STORAGE_KEY = 'wreck_haul_save_v1';
@@ -40,6 +48,22 @@ const BASE_COSTS: Record<UpgradeKey, number> = {
   chain: 40,
   crusher: 35,
 };
+
+export function getLocalDateKey(now = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function createDailyState(dateKey = getLocalDateKey()): DailyChecklistState {
+  return {
+    dateKey,
+    crushedToday: 0,
+    maxHaulToday: 0,
+    reachedZone2: false,
+  };
+}
 
 export function createGameState(): GameState {
   return {
@@ -55,7 +79,31 @@ export function createGameState(): GameState {
       chain: 1,
       crusher: 1,
     },
+    daily: createDailyState(),
   };
+}
+
+export function ensureCurrentDaily(state: GameState): boolean {
+  const today = getLocalDateKey();
+  if (!state.daily || state.daily.dateKey !== today) {
+    state.daily = createDailyState(today);
+    return true;
+  }
+  return false;
+}
+
+export function recordCrushedCars(state: GameState, count: number): void {
+  if (count <= 0) return;
+  ensureCurrentDaily(state);
+  state.daily.crushedToday += count;
+}
+
+export function recordHaulSize(state: GameState, haulSize: number): void {
+  ensureCurrentDaily(state);
+  if (haulSize > state.daily.maxHaulToday) {
+    state.daily.maxHaulToday = haulSize;
+    saveGameState(state);
+  }
 }
 
 export function getUpgradeCost(key: UpgradeKey, level: number): number {
@@ -127,22 +175,34 @@ export function saveGameState(state: GameState): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
-    // Ignore storage quota or private-mode errors
+    // Safe fallback for sandboxed/private iframes on portals
   }
 }
 
-export function loadGameState(): GameState | null {
+export function loadGameState(): GameState {
+  const defaults = createGameState();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<GameState> & { unlockedZoneIndex?: number };
-    const defaults = createGameState();
     const migratedUnlocked =
       typeof parsed.unlockedZones === 'number'
         ? parsed.unlockedZones
         : typeof parsed.unlockedZoneIndex === 'number'
           ? parsed.unlockedZoneIndex + 1
           : defaults.unlockedZones;
+
+    const today = getLocalDateKey();
+    const savedDaily = parsed.daily;
+    const daily =
+      savedDaily && savedDaily.dateKey === today
+        ? {
+            dateKey: today,
+            crushedToday: Number(savedDaily.crushedToday) || 0,
+            maxHaulToday: Number(savedDaily.maxHaulToday) || 0,
+            reachedZone2: Boolean(savedDaily.reachedZone2),
+          }
+        : createDailyState(today);
 
     return {
       ...defaults,
@@ -154,8 +214,9 @@ export function loadGameState(): GameState | null {
         ...defaults.upgrades,
         ...(parsed.upgrades ?? {}),
       },
+      daily,
     };
   } catch {
-    return null;
+    return defaults;
   }
 }

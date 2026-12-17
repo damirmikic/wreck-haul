@@ -1,9 +1,9 @@
 import { InputController } from './input';
 import {
-  createGameState,
   getMagnetRadius,
   getMaxTowCapacity,
   loadGameState,
+  recordHaulSize,
   saveGameState,
 } from './state';
 import { createTruck, stepTruck } from './physics/truck';
@@ -11,7 +11,7 @@ import { collectWrecks, stepChain, type WreckVehicle } from './physics/chain';
 import { createWorldZones, ZONE_HEIGHT, ZONE_WIDTH, ZONES } from './world/zones';
 import { createPads, updatePads } from './world/pads';
 import { createRenderer, renderWorld, triggerShake } from './world/renderer';
-import { initDailyTasks } from './ui/daily';
+import { initDailyChecklist, syncDailyChecklist } from './ui/daily';
 import { initAudio } from './audio/sfx';
 import { portal } from './sdk/portal';
 
@@ -25,22 +25,26 @@ function boot(): void {
     throw new Error('Missing #game-canvas or #hud-root in index.html');
   }
 
-  const state = loadGameState() ?? createGameState();
+  const state = loadGameState();
   const input = new InputController(canvas);
   const truck = createTruck(600, 600);
   const zones = createWorldZones(state.unlockedZones);
   const pads = createPads();
   const renderer = createRenderer(canvas, truck.x, truck.y);
-  const daily = initDailyTasks(hudRoot);
 
+  initDailyChecklist(hudRoot);
+  syncDailyChecklist(state);
   initAudio();
   portal.init();
   portal.gameplayStart();
 
+  window.addEventListener('pagehide', () => {
+    saveGameState(state);
+  });
+
   let chained: WreckVehicle[] = [];
   let lastTime = performance.now();
   let accumulator = 0;
-  let saveTimer = 0;
 
   function step(dt: number): void {
     const bounds = {
@@ -71,6 +75,7 @@ function boot(): void {
       getMagnetRadius(state),
       getMaxTowCapacity(state),
     );
+    recordHaulSize(state, chained.length);
     stepChain(truck, chained, dt);
 
     updatePads(
@@ -79,7 +84,6 @@ function boot(): void {
       chained,
       zones,
       state,
-      daily,
       dt,
       (_payout, _count, unlockedBiome) => {
         triggerShake(renderer, unlockedBiome ? 10 : 6, unlockedBiome ? 0.32 : 0.2);
@@ -89,11 +93,7 @@ function boot(): void {
       },
     );
 
-    saveTimer += dt;
-    if (saveTimer >= 2) {
-      saveTimer = 0;
-      saveGameState(state);
-    }
+    syncDailyChecklist(state);
   }
 
   function frame(now: number): void {
