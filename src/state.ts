@@ -1,3 +1,10 @@
+import {
+  LEGACY_SAVE_KEYS,
+  SAVE_KEY,
+  SAVE_VERSION,
+  UPGRADE_ABSOLUTE_MAX_LEVEL,
+} from './config';
+
 export type UpgradeKey = 'engine' | 'magnet' | 'chain' | 'crusher';
 
 export interface UpgradeLevels {
@@ -40,7 +47,7 @@ export interface GameState {
   daily: DailyChecklistState;
 }
 
-const STORAGE_KEY = 'wreck_haul_save_v1';
+const UPGRADE_KEYS: UpgradeKey[] = ['engine', 'magnet', 'chain', 'crusher'];
 
 const BASE_COSTS: Record<UpgradeKey, number> = {
   engine: 25,
@@ -173,50 +180,111 @@ export function tryPurchaseUpgrade(
 
 export function saveGameState(state: GameState): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ version: SAVE_VERSION, ...state }));
   } catch {
     // Safe fallback for sandboxed/private iframes on portals
   }
 }
 
-export function loadGameState(): GameState {
+// ---- Load: read -> migrate -> sanitize ------------------------------------
+
+type RawSave = Record<string, unknown>;
+
+/**
+ * Each entry upgrades a save from version N to N+1.
+ * Saves written before versioning existed are treated as version 1.
+ */
+const MIGRATIONS: Record<number, (save: RawSave) => RawSave> = {
+  // v1 ("Wreck Haul" prototype) -> v2: unlockedZoneIndex (0-based) became unlockedZones (count)
+  1: (save) => {
+    if (typeof save.unlockedZones !== 'number' && typeof save.unlockedZoneIndex === 'number') {
+      save.unlockedZones = save.unlockedZoneIndex + 1;
+    }
+    delete save.unlockedZoneIndex;
+    return save;
+  },
+};
+
+function readRawSave(): RawSave | null {
+  for (const key of [SAVE_KEY, ...LEGACY_SAVE_KEYS]) {
+    const raw = localStorage.getItem(key);
+    if (!raw) continue;
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as RawSave;
+    }
+  }
+  return null;
+}
+
+function migrate(save: RawSave): RawSave {
+  let version = typeof save.version === 'number' ? Math.floor(save.version) : 1;
+  while (version < SAVE_VERSION) {
+    const step = MIGRATIONS[version];
+    if (step) save = step(save);
+    version += 1;
+  }
+  save.version = SAVE_VERSION;
+  return save;
+}
+
+function num(value: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function int(value: unknown, fallback: number, min: number, max: number): number {
+  return Math.floor(num(value, fallback, min, max));
+}
+
+function sanitize(save: RawSave): GameState {
   const defaults = createGameState();
+  const BIG = Number.MAX_SAFE_INTEGER;
+
+  const rawUpgrades =
+    save.upgrades && typeof save.upgrades === 'object' ? (save.upgrades as RawSave) : {};
+  const upgrades = { ...defaults.upgrades };
+  for (const key of UPGRADE_KEYS) {
+    upgrades[key] = int(rawUpgrades[key], 1, 1, UPGRADE_ABSOLUTE_MAX_LEVEL);
+  }
+
+  const today = getLocalDateKey();
+  const rawDaily = save.daily && typeof save.daily === 'object' ? (save.daily as RawSave) : null;
+  const daily =
+    rawDaily && rawDaily.dateKey === today
+      ? {
+          dateKey: today,
+          crushedToday: int(rawDaily.crushedToday, 0, 0, BIG),
+          maxHaulToday: int(rawDaily.maxHaulToday, 0, 0, 999),
+          reachedZone2: rawDaily.reachedZone2 === true,
+        }
+      : createDailyState(today);
+
+  const unlockedZones = int(save.unlockedZones, 1, 1, 4);
+
+  return {
+    cash: int(save.cash, 0, 0, BIG),
+    totalEarned: int(save.totalEarned, 0, 0, BIG),
+    wrecksCrushed: int(save.wrecksCrushed, 0, 0, BIG),
+    zoneIndex: int(save.zoneIndex, 0, 0, unlockedZones - 1),
+    unlockedZones,
+    zoneProgress: num(save.zoneProgress, 0, 0, 1),
+    upgrades,
+    daily,
+  };
+}
+
+export function loadGameState(): GameState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw) as Partial<GameState> & { unlockedZoneIndex?: number };
-    const migratedUnlocked =
-      typeof parsed.unlockedZones === 'number'
-        ? parsed.unlockedZones
-        : typeof parsed.unlockedZoneIndex === 'number'
-          ? parsed.unlockedZoneIndex + 1
-          : defaults.unlockedZones;
-
-    const today = getLocalDateKey();
-    const savedDaily = parsed.daily;
-    const daily =
-      savedDaily && savedDaily.dateKey === today
-        ? {
-            dateKey: today,
-            crushedToday: Number(savedDaily.crushedToday) || 0,
-            maxHaulToday: Number(savedDaily.maxHaulToday) || 0,
-            reachedZone2: Boolean(savedDaily.reachedZone2),
-          }
-        : createDailyState(today);
-
-    return {
-      ...defaults,
-      ...parsed,
-      zoneIndex: Math.max(0, Math.min(3, parsed.zoneIndex ?? defaults.zoneIndex)),
-      unlockedZones: Math.max(1, Math.min(4, migratedUnlocked)),
-      zoneProgress: Math.max(0, Math.min(1, parsed.zoneProgress ?? defaults.zoneProgress)),
-      upgrades: {
-        ...defaults.upgrades,
-        ...(parsed.upgrades ?? {}),
-      },
-      daily,
-    };
+    const raw = readRawSave();
+    if (!raw) return createGameState();
+    const state = sanitize(migrate(raw));
+    // Re-save immediately so legacy/migrated saves land under the current key + version
+    saveGameState(state);
+    return state;
   } catch {
-    return defaults;
+    // Corrupt JSON or blocked storage: start fresh rather than crash
+    return createGameState();
   }
 }

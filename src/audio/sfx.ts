@@ -1,4 +1,18 @@
-const MUTE_STORAGE_KEY = 'wreck_haul_muted_v1';
+import { LEGACY_MUTE_KEYS, MUTE_KEY } from '../config';
+
+function readMutePreference(): boolean {
+  try {
+    const current = localStorage.getItem(MUTE_KEY);
+    if (current !== null) return current === '1';
+    for (const key of LEGACY_MUTE_KEYS) {
+      const legacy = localStorage.getItem(key);
+      if (legacy !== null) return legacy === '1';
+    }
+  } catch {
+    // Storage blocked (sandboxed iframe / private mode)
+  }
+  return false;
+}
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -8,11 +22,7 @@ class SoundEngine {
   private stepIndex = 0;
 
   constructor() {
-    try {
-      this.muted = localStorage.getItem(MUTE_STORAGE_KEY) === '1';
-    } catch {
-      this.muted = false;
-    }
+    this.muted = readMutePreference();
   }
 
   private ensureContext(): AudioContext | null {
@@ -46,7 +56,7 @@ class SoundEngine {
   setMuted(value: boolean): void {
     this.muted = value;
     try {
-      localStorage.setItem(MUTE_STORAGE_KEY, value ? '1' : '0');
+      localStorage.setItem(MUTE_KEY, value ? '1' : '0');
     } catch {
       // Ignore storage errors
     }
