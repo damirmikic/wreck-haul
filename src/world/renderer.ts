@@ -1,9 +1,16 @@
 import type { GameState } from '../state';
-import { getUpgradeCost } from '../state';
-import type { Truck } from '../physics/truck';
-import type { TowChain } from '../physics/chain';
+import { getMagnetRadius, getUpgradeCost } from '../state';
+import type { TruckState } from '../physics/truck';
+import { getHitchPoint } from '../physics/truck';
+import type { WreckVehicle } from '../physics/chain';
 import type { WorldZones } from './zones';
 import type { WorldPads } from './pads';
+
+export interface JoystickVisual {
+  origin: { x: number; y: number };
+  current: { x: number; y: number };
+  maxRadius: number;
+}
 
 export interface Renderer {
   canvas: HTMLCanvasElement;
@@ -14,7 +21,7 @@ export interface Renderer {
   shakeIntensity: number;
 }
 
-export function createRenderer(canvas: HTMLCanvasElement): Renderer {
+export function createRenderer(canvas: HTMLCanvasElement, startX = 600, startY = 600): Renderer {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D context unavailable');
 
@@ -31,8 +38,8 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
   return {
     canvas,
     ctx,
-    cameraX: 0,
-    cameraY: 0,
+    cameraX: startX,
+    cameraY: startY,
     shakeTime: 0,
     shakeIntensity: 0,
   };
@@ -45,11 +52,12 @@ export function triggerShake(renderer: Renderer, intensity: number, duration = 0
 
 export function renderWorld(
   renderer: Renderer,
-  truck: Truck,
-  chain: TowChain,
+  truck: TruckState,
+  chained: WreckVehicle[],
   zones: WorldZones,
   pads: WorldPads,
   state: GameState,
+  joystick: JoystickVisual | null,
   dt: number,
 ): void {
   const { ctx } = renderer;
@@ -126,6 +134,26 @@ export function renderWorld(
     ctx.fillText(`$${cost}`, pad.x, pad.y + 12);
   }
 
+  // Subtle magnet radius indicator around truck
+  ctx.beginPath();
+  ctx.arc(truck.x, truck.y, getMagnetRadius(state) + truck.radius, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Tow chain connecting hitch -> chained wrecks
+  if (chained.length > 0) {
+    const hitch = getHitchPoint(truck);
+    ctx.beginPath();
+    ctx.moveTo(hitch.x, hitch.y);
+    for (const wreck of chained) {
+      ctx.lineTo(wreck.x, wreck.y);
+    }
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
   // Wrecks
   for (const wreck of zones.wrecks) {
     ctx.save();
@@ -133,33 +161,46 @@ export function renderWorld(
     ctx.rotate(wreck.angle);
     ctx.fillStyle = wreck.color;
     ctx.fillRect(-18, -11, 36, 22);
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.strokeStyle = wreck.chained ? '#ffd166' : 'rgba(0,0,0,0.5)';
     ctx.lineWidth = 2;
     ctx.strokeRect(-18, -11, 36, 22);
     ctx.restore();
-  }
-
-  // Tow chain
-  if (chain.nodes.length > 1) {
-    ctx.beginPath();
-    ctx.moveTo(chain.nodes[0].x, chain.nodes[0].y);
-    for (let i = 1; i < chain.nodes.length; i++) {
-      ctx.lineTo(chain.nodes[i].x, chain.nodes[i].y);
-    }
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 3;
-    ctx.stroke();
   }
 
   // Player tow truck
   ctx.save();
   ctx.translate(truck.x, truck.y);
   ctx.rotate(truck.angle);
+  const truckLen = truck.radius * 2.2;
+  const truckWid = truck.radius * 1.45;
   ctx.fillStyle = '#f59e0b';
-  ctx.fillRect(-truck.height / 2, -truck.width / 2, truck.height, truck.width);
+  ctx.fillRect(-truckLen / 2, -truckWid / 2, truckLen, truckWid);
   ctx.fillStyle = '#1e293b';
-  ctx.fillRect(4, -truck.width / 2 + 4, 14, truck.width - 8);
+  ctx.fillRect(4, -truckWid / 2 + 4, 14, truckWid - 8);
   ctx.restore();
 
   ctx.restore();
+
+  // Floating virtual joystick overlay (screen space)
+  if (joystick) {
+    const dx = joystick.current.x - joystick.origin.x;
+    const dy = joystick.current.y - joystick.origin.y;
+    const dist = Math.hypot(dx, dy);
+    const clampedDist = Math.min(dist, joystick.maxRadius);
+    const knobX = joystick.origin.x + (dist > 0 ? (dx / dist) * clampedDist : 0);
+    const knobY = joystick.origin.y + (dist > 0 ? (dy / dist) * clampedDist : 0);
+
+    ctx.beginPath();
+    ctx.arc(joystick.origin.x, joystick.origin.y, joystick.maxRadius, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(knobX, knobY, 22, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 209, 102, 0.75)';
+    ctx.fill();
+  }
 }

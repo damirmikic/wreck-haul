@@ -1,7 +1,7 @@
 import type { GameState, UpgradeKey } from '../state';
 import { getCrusherMultiplier, getUpgradeCost } from '../state';
-import type { Truck } from '../physics/truck';
-import type { TowChain } from '../physics/chain';
+import type { TruckState } from '../physics/truck';
+import type { WreckVehicle } from '../physics/chain';
 import type { DailyState } from '../ui/daily';
 import { recordDailyProgress } from '../ui/daily';
 import { playCrushSfx, playUpgradeSfx } from '../audio/sfx';
@@ -29,23 +29,24 @@ export interface WorldPads {
 
 export function createPads(): WorldPads {
   return {
-    crusher: { x: -160, y: -40, width: 110, height: 80 },
+    crusher: { x: 430, y: 560, width: 110, height: 80 },
     upgradePads: [
-      { key: 'engine', label: 'ENGINE', x: -120, y: 120, radius: 36, charge: 0 },
-      { key: 'magnet', label: 'MAGNET', x: -20, y: 120, radius: 36, charge: 0 },
-      { key: 'chain', label: 'CHAIN', x: 80, y: 120, radius: 36, charge: 0 },
-      { key: 'crusher', label: 'CRUSHER', x: 180, y: 120, radius: 36, charge: 0 },
+      { key: 'engine', label: 'ENGINE', x: 450, y: 720, radius: 36, charge: 0 },
+      { key: 'magnet', label: 'MAGNET', x: 550, y: 720, radius: 36, charge: 0 },
+      { key: 'chain', label: 'CHAIN', x: 650, y: 720, radius: 36, charge: 0 },
+      { key: 'crusher', label: 'CRUSHER', x: 750, y: 720, radius: 36, charge: 0 },
     ],
   };
 }
 
 export function updatePads(
   pads: WorldPads,
-  truck: Truck,
-  chain: TowChain,
+  truck: TruckState,
+  chained: WreckVehicle[],
   state: GameState,
   daily: DailyState,
   dt: number,
+  onCrush?: (payout: number, count: number) => void,
 ): void {
   // Check Crusher Zone delivery
   const c = pads.crusher;
@@ -55,27 +56,28 @@ export function updatePads(
     truck.y >= c.y &&
     truck.y <= c.y + c.height;
 
-  if (inCrusher && chain.towedWrecks.length > 0) {
+  if (inCrusher && chained.length > 0) {
     const mult = getCrusherMultiplier(state);
     let payout = 0;
-    for (const wreck of chain.towedWrecks) {
+    for (const wreck of chained) {
       payout += Math.round(wreck.value * mult);
-      wreck.towed = false;
-      // Respawn wreck further out for now
+      wreck.chained = false;
+      wreck.vx = 0;
+      wreck.vy = 0;
+      // Respawn wreck around the starting scrapyard perimeter
       const angle = Math.random() * Math.PI * 2;
       const dist = 260 + Math.random() * 240;
-      wreck.x = Math.cos(angle) * dist;
-      wreck.y = Math.sin(angle) * dist;
+      wreck.x = Math.max(80, Math.min(1120, 600 + Math.cos(angle) * dist));
+      wreck.y = Math.max(80, Math.min(1120, 600 + Math.sin(angle) * dist));
     }
-    const count = chain.towedWrecks.length;
-    chain.towedWrecks.length = 0;
-    chain.totalTowedWeight = 0;
+    const count = chained.length;
     state.cash += payout;
     state.totalEarned += payout;
     state.wrecksCrushed += count;
     recordDailyProgress(daily, 'crush', count);
     recordDailyProgress(daily, 'earn', payout);
     playCrushSfx();
+    onCrush?.(payout, count);
   }
 
   // Check 4 drive-over upgrade pads

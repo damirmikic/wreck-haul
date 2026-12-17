@@ -1,69 +1,66 @@
-import type { InputState } from '../input';
-import type { GameState } from '../state';
-import { getTruckMaxSpeed, getTruckTorque } from '../state';
-import type { TowChain } from './chain';
+import { MoveInput } from "../input";
 
-export interface Truck {
+export interface TruckState {
   x: number;
   y: number;
   vx: number;
   vy: number;
   angle: number;
-  width: number;
-  height: number;
+  radius: number;
+  hitchOffset: number;
 }
 
-const FRICTION = 5.5;
-const TURN_RATE = 7.5;
-
-export function createTruck(): Truck {
-  return {
-    x: 0,
-    y: 0,
-    vx: 0,
-    vy: 0,
-    angle: -Math.PI / 2,
-    width: 34,
-    height: 54,
-  };
+export function createTruck(x: number, y: number): TruckState {
+  return { x, y, vx: 0, vy: 0, angle: 0, radius: 22, hitchOffset: 20 };
 }
 
-export function updateTruck(
-  truck: Truck,
-  input: InputState,
-  state: GameState,
-  chain: TowChain,
+export function stepTruck(
+  truck: TruckState,
+  input: MoveInput,
   dt: number,
-): void {
-  const inputMag = Math.hypot(input.moveX, input.moveY);
-  const towWeightDrag = 1 / (1 + chain.totalTowedWeight * 0.08);
-  const maxSpeed = getTruckMaxSpeed(state) * towWeightDrag;
-  const torque = getTruckTorque(state) * towWeightDrag;
+  torqueLevel: number,
+  chainCount: number,
+  bounds: { width: number; height: number }
+) {
+  const maxSpeed = 250 + torqueLevel * 28;
+  const accel = 780 + torqueLevel * 95;
+  const dragPenalty = Math.max(0.72, 1 - chainCount * 0.03);
 
-  if (inputMag > 0.05) {
-    const targetAngle = Math.atan2(input.moveY, input.moveX);
-    let delta = targetAngle - truck.angle;
-    while (delta > Math.PI) delta -= Math.PI * 2;
-    while (delta < -Math.PI) delta += Math.PI * 2;
-    truck.angle += Math.sign(delta) * Math.min(Math.abs(delta), TURN_RATE * dt);
+  const targetVx = input.x * maxSpeed * dragPenalty;
+  const targetVy = input.y * maxSpeed * dragPenalty;
 
-    truck.vx += Math.cos(truck.angle) * torque * inputMag * dt;
-    truck.vy += Math.sin(truck.angle) * torque * inputMag * dt;
-  }
+  const ax = (targetVx - truck.vx) * Math.min(1, (accel / maxSpeed) * dt * 3.5);
+  const ay = (targetVy - truck.vy) * Math.min(1, (accel / maxSpeed) * dt * 3.5);
 
-  // Apply damping
-  const damp = Math.exp(-FRICTION * dt);
-  truck.vx *= damp;
-  truck.vy *= damp;
+  truck.vx += ax;
+  truck.vy += ay;
 
-  // Clamp max speed
   const speed = Math.hypot(truck.vx, truck.vy);
-  if (speed > maxSpeed) {
-    const scale = maxSpeed / speed;
+  if (speed > maxSpeed * dragPenalty) {
+    const scale = (maxSpeed * dragPenalty) / speed;
     truck.vx *= scale;
     truck.vy *= scale;
   }
 
   truck.x += truck.vx * dt;
   truck.y += truck.vy * dt;
+
+  const margin = 36;
+  truck.x = Math.max(margin, Math.min(bounds.width - margin, truck.x));
+  truck.y = Math.max(margin, Math.min(bounds.height - margin, truck.y));
+
+  if (speed > 18) {
+    const desiredAngle = Math.atan2(truck.vy, truck.vx);
+    let diff = desiredAngle - truck.angle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    truck.angle += diff * Math.min(1, 11 * dt);
+  }
+}
+
+export function getHitchPoint(truck: TruckState) {
+  return {
+    x: truck.x - Math.cos(truck.angle) * truck.hitchOffset,
+    y: truck.y - Math.sin(truck.angle) * truck.hitchOffset,
+  };
 }
