@@ -167,6 +167,71 @@ export function spawnUpgradeBurst(vfx: VfxState, x: number, y: number, color: st
   }
 }
 
+export function spawnCrateSmash(vfx: VfxState, x: number, y: number, color: string): void {
+  for (let i = 0; i < 9; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const spd = 75 + Math.random() * 145;
+    pushParticle(vfx, {
+      x,
+      y,
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd,
+      size: 3.5 + Math.random() * 3.5,
+      color: i % 3 === 0 ? '#fef08a' : color,
+      life: 0.35 + Math.random() * 0.22,
+      maxLife: 0.57,
+      kind: 'debris',
+      rotation: Math.random() * Math.PI * 2,
+      vRot: (Math.random() - 0.5) * 16,
+    });
+  }
+  for (let i = 0; i < 3; i++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.0;
+    const spd = 70 + Math.random() * 90;
+    pushParticle(vfx, {
+      x,
+      y,
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd - 30,
+      size: 4.8,
+      color: '#ffd166',
+      life: 0.55 + Math.random() * 0.2,
+      maxLife: 0.75,
+      kind: 'coin',
+      rotation: Math.random() * Math.PI,
+      vRot: 11,
+    });
+  }
+}
+
+export function spawnNitroFlame(
+  vfx: VfxState,
+  truckX: number,
+  truckY: number,
+  truckAngle: number,
+  bodyScale: number,
+): void {
+  const cos = Math.cos(truckAngle);
+  const sin = Math.sin(truckAngle);
+  for (const side of [-1, 1]) {
+    const fx = truckX - cos * (24 * bodyScale) + sin * (8 * side * bodyScale);
+    const fy = truckY - sin * (24 * bodyScale) - cos * (8 * side * bodyScale);
+    pushParticle(vfx, {
+      x: fx,
+      y: fy,
+      vx: -cos * (150 + Math.random() * 80) + (Math.random() - 0.5) * 35,
+      vy: -sin * (150 + Math.random() * 80) + (Math.random() - 0.5) * 35,
+      size: 4.5 + Math.random() * 3,
+      color: Math.random() > 0.35 ? '#38bdf8' : '#e0f2fe',
+      life: 0.16 + Math.random() * 0.08,
+      maxLife: 0.24,
+      kind: 'spark',
+      rotation: truckAngle,
+      vRot: 0,
+    });
+  }
+}
+
 export function updateVfx(
   vfx: VfxState,
   truckX: number,

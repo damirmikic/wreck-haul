@@ -1,7 +1,14 @@
-import { CRUSHER_RECT, PAD_COOLDOWN_SEC } from '../config';
+import {
+  CRUSHER_RECT,
+  FORWARD_CHUTE_RECT,
+  FULL_LOAD_BONUS,
+  MEGA_HAUL_BONUS_PER_CAR,
+  PAD_COOLDOWN_SEC,
+} from '../config';
 import type { GameState, UpgradeKey } from '../state';
 import {
   getCrusherMultiplier,
+  getMaxTowCapacity,
   recordCrushedCars,
   saveGameState,
   tryPurchaseUpgrade,
@@ -22,8 +29,8 @@ export interface UpgradePad {
   x: number;
   y: number;
   radius: number;
-  cooldown: number; // seconds remaining before next auto-purchase
-  pulse: number; // 1..0 visual pulse confirmation on upgrade
+  cooldown: number;
+  pulse: number;
 }
 
 export interface FloatingFeedback {
@@ -40,12 +47,15 @@ export interface CrusherZone {
   y: number;
   width: number;
   height: number;
+  label?: string;
 }
 
 export interface WorldPads {
   upgradePads: UpgradePad[];
   crusher: CrusherZone;
+  forwardChute: CrusherZone;
   wasInCrusher: boolean;
+  wasInForwardChute: boolean;
   feedbacks: FloatingFeedback[];
 }
 
@@ -53,8 +63,10 @@ const PULSE_DURATION_SEC = 0.45;
 
 export function createPads(): WorldPads {
   return {
-    crusher: { ...CRUSHER_RECT },
+    crusher: { ...CRUSHER_RECT, label: 'CRUSHER' },
+    forwardChute: { ...FORWARD_CHUTE_RECT, label: 'DOCK CHUTE' },
     wasInCrusher: false,
+    wasInForwardChute: false,
     upgradePads: [
       {
         key: 'magnet',
@@ -105,6 +117,10 @@ export function createPads(): WorldPads {
   };
 }
 
+function isInsideRect(x: number, y: number, r: CrusherZone): boolean {
+  return x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
+}
+
 export function updatePads(
   pads: WorldPads,
   truck: TruckState,
@@ -117,6 +133,8 @@ export function updatePads(
     count: number,
     unlockedBiome: BiomeDef | null,
     wreckColors: string[],
+    dropX: number,
+    dropY: number,
   ) => void,
   onUpgrade?: (pad: UpgradePad, newLevel: number) => void,
 ): void {
@@ -130,33 +148,49 @@ export function updatePads(
     }
   }
 
-  // Check Crusher Zone delivery — triggers only on ENTER to prevent park-in-crusher farming
-  const c = pads.crusher;
-  const inCrusher =
-    truck.x >= c.x &&
-    truck.x <= c.x + c.width &&
-    truck.y >= c.y &&
-    truck.y <= c.y + c.height;
+  // Check Main Crusher (Zone 1) and Forward Drop-Off Chute (Zone 3+) on ENTER only
+  const inMain = isInsideRect(truck.x, truck.y, pads.crusher);
+  const justEnteredMain = inMain && !pads.wasInCrusher;
+  pads.wasInCrusher = inMain;
 
-  const justEnteredCrusher = inCrusher && !pads.wasInCrusher;
-  pads.wasInCrusher = inCrusher;
+  const chuteActive = state.unlockedZones >= 3;
+  const inChute = chuteActive && isInsideRect(truck.x, truck.y, pads.forwardChute);
+  const justEnteredChute = inChute && !pads.wasInForwardChute;
+  pads.wasInForwardChute = inChute;
 
-  if (justEnteredCrusher && chained.length > 0) {
-    const mult = getCrusherMultiplier(state);
-    let payout = 0;
+  const activeDropZone: CrusherZone | null = justEnteredMain
+    ? pads.crusher
+    : justEnteredChute
+      ? pads.forwardChute
+      : null;
+
+  if (activeDropZone && chained.length > 0) {
+    const baseMult = getCrusherMultiplier(state);
+    const count = chained.length;
+    const maxCap = getMaxTowCapacity(state);
+    const isFullLoad = count >= maxCap;
+    const comboMult =
+      1 + (count - 1) * MEGA_HAUL_BONUS_PER_CAR + (isFullLoad ? FULL_LOAD_BONUS : 0);
+
+    let rawValue = 0;
+    let hadGolden = false;
     const crushedIds = new Set<number>();
     const wreckColors: string[] = [];
 
     for (const wreck of chained) {
-      payout += Math.round(wreck.value * mult);
+      rawValue += wreck.value;
+      if (wreck.golden) hadGolden = true;
       crushedIds.add(wreck.id);
       wreckColors.push(wreck.color);
-      queueZoneRespawn(zones, wreck.zoneIndex);
+      // Golden wrecks are bonus spawns; only queue normal respawn for regular wrecks
+      if (!wreck.golden) {
+        queueZoneRespawn(zones, wreck.zoneIndex);
+      }
     }
 
+    const payout = Math.round(rawValue * baseMult * comboMult);
     zones.wrecks = zones.wrecks.filter((w) => !crushedIds.has(w.id));
 
-    const count = chained.length;
     state.cash += payout;
     state.totalEarned += payout;
     state.wrecksCrushed += count;
@@ -167,20 +201,44 @@ export function updatePads(
 
     sound.playCrush();
 
+    const dropX = activeDropZone.x + activeDropZone.width / 2;
+    const dropY = activeDropZone.y + activeDropZone.height / 2;
+
     pads.feedbacks.push({
-      x: c.x + c.width / 2,
-      y: c.y,
-      text: `+$${payout}`,
+      x: dropX,
+      y: activeDropZone.y,
+      text: `+$${payout.toLocaleString()}`,
       color: '#ffd166',
-      life: 0.9,
-      maxLife: 0.9,
+      life: 1.0,
+      maxLife: 1.0,
     });
+
+    if (hadGolden) {
+      pads.feedbacks.push({
+        x: dropX,
+        y: activeDropZone.y - 24,
+        text: '★ GOLDEN JACKPOT! ★',
+        color: '#facc15',
+        life: 1.35,
+        maxLife: 1.35,
+      });
+    } else if (count >= 2) {
+      const tag = isFullLoad ? 'FULL LOAD' : 'MEGA HAUL';
+      pads.feedbacks.push({
+        x: dropX,
+        y: activeDropZone.y - 22,
+        text: `${tag} ×${comboMult.toFixed(2)}!`,
+        color: isFullLoad ? '#38bdf8' : '#fb923c',
+        life: 1.15,
+        maxLife: 1.15,
+      });
+    }
 
     if (unlockedBiome) {
       sound.playZoneUnlock();
       pads.feedbacks.push({
-        x: c.x + c.width / 2,
-        y: c.y - 26,
+        x: dropX,
+        y: activeDropZone.y - 46,
         text: `GATE OPEN: ${unlockedBiome.name.toUpperCase()}!`,
         color: unlockedBiome.accentColor,
         life: 1.6,
@@ -188,7 +246,7 @@ export function updatePads(
       });
     }
 
-    onCrush?.(payout, count, unlockedBiome, wreckColors);
+    onCrush?.(payout, count, unlockedBiome, wreckColors, dropX, dropY);
   }
 
   // Check 4 live drive-over upgrade pads (auto-purchase + 0.6s cooldown + zone cap)

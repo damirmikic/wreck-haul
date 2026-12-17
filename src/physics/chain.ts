@@ -18,6 +18,8 @@ export interface WreckVehicle {
   value: number;
   color: string;
   chained: boolean;
+  golden?: boolean;
+  despawnSec?: number;
 }
 
 export function collectWrecks(

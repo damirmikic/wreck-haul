@@ -203,6 +203,40 @@ class SoundEngine {
       osc.stop(t + 0.3);
     });
   }
+
+  playCrateSmash(): void {
+    if (this.muted || this.suspendedByHost) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(70, now + 0.09);
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(gain).connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  playNitroPulse(): void {
+    if (this.muted || this.suspendedByHost) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(290, now + 0.14);
+    gain.gain.setValueAtTime(0.07, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(gain).connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.17);
+  }
 }
 
 export const sound = new SoundEngine();
@@ -246,4 +280,99 @@ export function initMuteButton(hudRoot: HTMLElement): void {
   });
 
   hudRoot.appendChild(btn);
+}
+
+export interface NitroButtonHandle {
+  update(charge: number, active: boolean): void;
+}
+
+export function initNitroButton(
+  hudRoot: HTMLElement,
+  onBoostChange: (active: boolean) => void,
+): NitroButtonHandle {
+  const btn = document.createElement('button');
+  btn.id = 'nitro-btn';
+  btn.type = 'button';
+  btn.setAttribute('aria-label', 'Nitro Boost');
+  btn.style.cssText = [
+    'position:fixed',
+    'bottom:calc(20px + env(safe-area-inset-bottom, 0px))',
+    'right:calc(16px + env(safe-area-inset-right, 0px))',
+    'width:76px',
+    'height:54px',
+    'border-radius:14px',
+    'border:2px solid #38bdf8',
+    'background:rgba(15,23,42,0.88)',
+    'color:#f8fafc',
+    'font-weight:900',
+    'font-size:11px',
+    'cursor:pointer',
+    'pointer-events:auto',
+    'overflow:hidden',
+    'display:flex',
+    'flex-direction:column',
+    'align-items:center',
+    'justify-content:center',
+    'gap:3px',
+    'backdrop-filter:blur(4px)',
+    'touch-action:none',
+  ].join(';');
+
+  const fillBar = document.createElement('div');
+  fillBar.style.cssText =
+    'position:absolute;left:0;bottom:0;top:0;width:100%;background:linear-gradient(90deg,rgba(14,165,233,0.45),rgba(56,189,248,0.65));pointer-events:none;transition:width 0.06s linear;';
+
+  const label = document.createElement('span');
+  label.style.cssText = 'position:relative;z-index:1;letter-spacing:0.4px;';
+  label.textContent = '⚡ NITRO';
+
+  const hint = document.createElement('span');
+  hint.style.cssText = 'position:relative;z-index:1;font-size:9px;color:#bae6fd;font-weight:700;';
+  hint.textContent = 'SPACE';
+
+  btn.append(fillBar, label, hint);
+
+  let activePtr: number | null = null;
+  btn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    activePtr = e.pointerId;
+    try {
+      btn.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors
+    }
+    onBoostChange(true);
+  });
+
+  const endBoost = (e: PointerEvent) => {
+    if (e.pointerId !== activePtr) return;
+    activePtr = null;
+    onBoostChange(false);
+  };
+  btn.addEventListener('pointerup', endBoost);
+  btn.addEventListener('pointercancel', endBoost);
+  btn.addEventListener('lostpointercapture', () => {
+    activePtr = null;
+    onBoostChange(false);
+  });
+
+  hudRoot.appendChild(btn);
+
+  let lastPct = -1;
+  let lastActive = false;
+  return {
+    update(charge: number, active: boolean) {
+      const pct = Math.round(Math.max(0, Math.min(1, charge)) * 100);
+      if (pct !== lastPct) {
+        lastPct = pct;
+        fillBar.style.width = `${pct}%`;
+      }
+      if (active !== lastActive) {
+        lastActive = active;
+        btn.style.borderColor = active ? '#fde047' : '#38bdf8';
+        btn.style.boxShadow = active ? '0 0 14px rgba(56,189,248,0.85)' : 'none';
+      }
+    },
+  };
 }

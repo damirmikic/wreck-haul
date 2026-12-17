@@ -20,6 +20,7 @@ export class InputController {
   private keys = new Set<string>();
   /** Only one finger/mouse drives the joystick; other pointers are ignored. */
   private activePointerId: number | null = null;
+  private touchBoostActive = false;
   private origin = { x: 0, y: 0 };
   private current = { x: 0, y: 0 };
   private readonly maxRadius = 64;
@@ -68,6 +69,20 @@ export class InputController {
   reset(): void {
     this.keys.clear();
     this.activePointerId = null;
+    this.touchBoostActive = false;
+  }
+
+  setTouchBoost(active: boolean): void {
+    this.touchBoostActive = active;
+  }
+
+  isBoostPressed(): boolean {
+    return (
+      this.touchBoostActive ||
+      this.keys.has('Space') ||
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight')
+    );
   }
 
   getMoveVector(): MoveInput {

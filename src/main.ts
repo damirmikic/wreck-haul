@@ -1,3 +1,11 @@
+import {
+  HIGHWAY_SPEED_MULT,
+  NITRO_CRUSH_REFILL,
+  NITRO_DRAG_REDUCTION,
+  NITRO_DRAIN_PER_SEC,
+  NITRO_PASSIVE_REFILL_PER_SEC,
+  NITRO_SPEED_MULT,
+} from './config';
 import { InputController } from './input';
 import {
   getMagnetRadius,
@@ -12,7 +20,9 @@ import {
 import { createTruck, stepTruck } from './physics/truck';
 import { collectWrecks, stepChain, type WreckVehicle } from './physics/chain';
 import {
+  checkCrateSmashes,
   createWorldZones,
+  isOnHighwayBoost,
   updateZoneRespawns,
   ZONE_HEIGHT,
   ZONE_WIDTH,
@@ -22,13 +32,15 @@ import { createPads, updatePads } from './world/pads';
 import { createRenderer, renderWorld, triggerShake } from './world/renderer';
 import {
   createVfxState,
+  spawnCrateSmash,
   spawnCrushBurst,
   spawnLockSparks,
+  spawnNitroFlame,
   spawnUpgradeBurst,
   updateVfx,
 } from './world/vfx';
 import { initDailyChecklist, syncDailyChecklist } from './ui/daily';
-import { initMuteButton, sound } from './audio/sfx';
+import { initMuteButton, initNitroButton, sound } from './audio/sfx';
 import { portal } from './sdk/portal';
 
 const FIXED_DT = 1 / 60;
@@ -61,6 +73,9 @@ function boot(): void {
 
   initDailyChecklist(hudRoot);
   initMuteButton(hudRoot);
+  const nitroBtn = initNitroButton(hudRoot, (active) => {
+    input.setTouchBoost(active);
+  });
   syncDailyChecklist(state);
 
   let hasStartedGameplay = false;
@@ -108,6 +123,9 @@ function boot(): void {
   let lastTime = performance.now();
   let accumulator = 0;
   let simTime = 0;
+  let nitroCharge = 1;
+  let wasBoosting = false;
+  let nitroFlameTimer = 0;
   let lastTierIndex = getTruckTierInfo(state).tierIndex;
 
   function step(dt: number): void {
@@ -120,21 +138,66 @@ function boot(): void {
       height: ZONE_HEIGHT,
     };
 
+    const move = input.getMoveVector();
+    const isMoving = Math.hypot(move.x, move.y) > 0.1;
+    const wantsBoost = input.isBoostPressed() && isMoving && nitroCharge > 0.02;
+
+    if (wantsBoost) {
+      nitroCharge = Math.max(0, nitroCharge - NITRO_DRAIN_PER_SEC * dt);
+      if (!wasBoosting) {
+        sound.playNitroPulse();
+      }
+      nitroFlameTimer -= dt;
+      if (nitroFlameTimer <= 0) {
+        nitroFlameTimer = 0.04;
+        spawnNitroFlame(vfx, truck.x, truck.y, truck.angle, tierInfo.current.bodyScale);
+      }
+    } else {
+      nitroCharge = Math.min(1, nitroCharge + NITRO_PASSIVE_REFILL_PER_SEC * dt);
+    }
+    wasBoosting = wantsBoost;
+    nitroBtn.update(nitroCharge, wantsBoost);
+
+    const onHighway = isOnHighwayBoost(truck.x, truck.y, state.unlockedZones);
+    const speedBoostMult = (wantsBoost ? NITRO_SPEED_MULT : 1) * (onHighway ? HIGHWAY_SPEED_MULT : 1);
+    const dragReduction = wantsBoost ? NITRO_DRAG_REDUCTION : 1;
+
     const towedWeight = chained.reduce((sum, w) => sum + w.weight, 0);
 
     stepTruck(
       truck,
-      input.getMoveVector(),
+      move,
       dt,
       getTruckMaxSpeed(state),
       getTruckAccel(state),
       state.upgrades.engine - 1,
       towedWeight,
       bounds,
+      speedBoostMult,
+      dragReduction,
     );
 
     const magnetRadius = getMagnetRadius(state);
-    updateZoneRespawns(zones, truck.x, truck.y, magnetRadius + truck.radius, dt);
+    updateZoneRespawns(
+      zones,
+      state,
+      truck.x,
+      truck.y,
+      magnetRadius + truck.radius,
+      dt,
+      (goldenWreck) => {
+        sound.playZoneUnlock();
+        pads.feedbacks.push({
+          x: truck.x,
+          y: truck.y - 46,
+          text: '★ GOLDEN WRECK SPOTTED! (5×)',
+          color: '#facc15',
+          life: 2.0,
+          maxLife: 2.0,
+        });
+        spawnLockSparks(vfx, goldenWreck.x, goldenWreck.y);
+      },
+    );
 
     // Track active biome based on truck's horizontal position
     state.zoneIndex = Math.max(
@@ -158,6 +221,20 @@ function boot(): void {
     recordHaulSize(state, chained.length);
     stepChain(truck, chained, dt, simTime);
 
+    checkCrateSmashes(zones, truck, chained, state, (crate, payout) => {
+      spawnCrateSmash(vfx, crate.x, crate.y, crate.color);
+      sound.playCrateSmash();
+      triggerShake(renderer, 2.5, 0.08);
+      pads.feedbacks.push({
+        x: crate.x,
+        y: crate.y - 12,
+        text: `+$${payout}`,
+        color: '#fde047',
+        life: 0.75,
+        maxLife: 0.75,
+      });
+    });
+
     updateVfx(vfx, truck.x, truck.y, truck.vx, truck.vy, truck.angle, tierInfo.current.bodyScale, dt);
 
     updatePads(
@@ -167,14 +244,9 @@ function boot(): void {
       zones,
       state,
       dt,
-      (_payout, count, unlockedBiome, wreckColors) => {
-        spawnCrushBurst(
-          vfx,
-          pads.crusher.x + pads.crusher.width / 2,
-          pads.crusher.y + pads.crusher.height / 2,
-          wreckColors,
-          count,
-        );
+      (_payout, count, unlockedBiome, wreckColors, dropX, dropY) => {
+        nitroCharge = Math.min(1, nitroCharge + count * NITRO_CRUSH_REFILL);
+        spawnCrushBurst(vfx, dropX, dropY, wreckColors, count);
         const updatedTier = getTruckTierInfo(state);
         if (updatedTier.tierIndex > lastTierIndex) {
           lastTierIndex = updatedTier.tierIndex;
@@ -191,7 +263,7 @@ function boot(): void {
         } else if (unlockedBiome) {
           portal.happytime();
         }
-        triggerShake(renderer, unlockedBiome ? 10 : 6, unlockedBiome ? 0.32 : 0.2);
+        triggerShake(renderer, unlockedBiome ? 10 : Math.min(9, 5 + count), unlockedBiome ? 0.32 : 0.22);
       },
       (pad) => {
         spawnUpgradeBurst(vfx, pad.x, pad.y, pad.accentColor);

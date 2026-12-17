@@ -1,5 +1,15 @@
 import {
+  CRATE_RESPAWN_MAX_SEC,
+  CRATE_RESPAWN_MIN_SEC,
+  CRATES_PER_ZONE,
   CRUSHER_RECT,
+  FORWARD_CHUTE_RECT,
+  GOLDEN_FIRST_SPAWN_SEC,
+  GOLDEN_RESPAWN_MAX_SEC,
+  GOLDEN_RESPAWN_MIN_SEC,
+  GOLDEN_WRECK_LIFETIME_SEC,
+  GOLDEN_WRECK_MULTIPLIER,
+  HIGHWAY_BOOST_RECT,
   RESPAWN_DELAY_MAX_SEC,
   RESPAWN_DELAY_MIN_SEC,
   RESPAWN_SAFE_BUFFER,
@@ -7,8 +17,10 @@ import {
   ZONE_HEIGHT,
   ZONE_WIDTH,
 } from '../config';
+import type { TruckState } from '../physics/truck';
 import type { WreckVehicle } from '../physics/chain';
 import type { GameState } from '../state';
+import { getCrusherMultiplier } from '../state';
 
 export { ZONE_HEIGHT, ZONE_WIDTH, WRECKS_PER_ZONE };
 
@@ -33,6 +45,16 @@ export interface BiomeDef {
   spawnTable: WreckArchetype[];
 }
 
+export interface ScrapCrate {
+  id: number;
+  zoneIndex: number;
+  x: number;
+  y: number;
+  size: number;
+  value: number;
+  color: string;
+}
+
 export interface PendingRespawn {
   zoneIndex: number;
   remainingSec: number;
@@ -41,8 +63,12 @@ export interface PendingRespawn {
 export interface WorldZones {
   biomes: BiomeDef[];
   wrecks: WreckVehicle[];
+  crates: ScrapCrate[];
   pendingRespawns: PendingRespawn[];
+  pendingCrateRespawns: PendingRespawn[];
+  goldenSpawnTimer: number;
   nextWreckId: number;
+  nextCrateId: number;
   worldWidth: number;
   worldHeight: number;
 }
@@ -120,40 +146,54 @@ export interface SafeSpawnContext {
   minDistFromTruck: number;
 }
 
-export function spawnZoneWreck(
-  world: WorldZones,
-  zoneIndex: number,
+function findSafeSpotInBiome(
+  clampedZone: number,
   safe?: SafeSpawnContext,
-): WreckVehicle {
-  const clampedZone = Math.max(0, Math.min(ZONES.length - 1, zoneIndex));
+): { x: number; y: number } {
   const biome = ZONES[clampedZone];
-  const arch = pickArchetype(biome.spawnTable);
-
   const margin = 90;
-  const crusherCenterX = CRUSHER_RECT.x + CRUSHER_RECT.width / 2;
-  const crusherCenterY = CRUSHER_RECT.y + CRUSHER_RECT.height / 2;
-  const minDistFromCrusher = Math.max(260, (safe?.minDistFromTruck ?? 0));
+  const crusherCx = CRUSHER_RECT.x + CRUSHER_RECT.width / 2;
+  const crusherCy = CRUSHER_RECT.y + CRUSHER_RECT.height / 2;
+  const chuteCx = FORWARD_CHUTE_RECT.x + FORWARD_CHUTE_RECT.width / 2;
+  const chuteCy = FORWARD_CHUTE_RECT.y + FORWARD_CHUTE_RECT.height / 2;
+  const minDistFromCrusher = Math.max(260, safe?.minDistFromTruck ?? 0);
 
   let x = biome.bounds.x + margin;
   let y = biome.bounds.y + margin;
 
-  // Try up to 18 random positions to stay outside both truck magnet range and base/crusher
   for (let attempt = 0; attempt < 18; attempt++) {
     const cx = biome.bounds.x + margin + Math.random() * (biome.bounds.width - margin * 2);
     const cy = biome.bounds.y + margin + Math.random() * (biome.bounds.height - margin * 2);
     x = cx;
     y = cy;
 
-    const tooCloseToBase =
+    const tooCloseToZ0Base =
       clampedZone === 0 &&
       (Math.hypot(cx - 600, cy - 660) < 250 ||
-        Math.hypot(cx - crusherCenterX, cy - crusherCenterY) < minDistFromCrusher);
+        Math.hypot(cx - crusherCx, cy - crusherCy) < minDistFromCrusher);
+
+    const tooCloseToZ2Chute =
+      clampedZone === 2 && Math.hypot(cx - chuteCx, cy - chuteCy) < minDistFromCrusher;
 
     const tooCloseToTruck =
       safe !== undefined && Math.hypot(cx - safe.truckX, cy - safe.truckY) < safe.minDistFromTruck;
 
-    if (!tooCloseToBase && !tooCloseToTruck) break;
+    if (!tooCloseToZ0Base && !tooCloseToZ2Chute && !tooCloseToTruck) break;
   }
+
+  return { x, y };
+}
+
+export function spawnZoneWreck(
+  world: WorldZones,
+  zoneIndex: number,
+  safe?: SafeSpawnContext,
+  golden = false,
+): WreckVehicle {
+  const clampedZone = Math.max(0, Math.min(ZONES.length - 1, zoneIndex));
+  const biome = ZONES[clampedZone];
+  const arch = pickArchetype(biome.spawnTable);
+  const { x, y } = findSafeSpotInBiome(clampedZone, safe);
 
   const spawnAngle = Math.random() * Math.PI * 2;
   const wreck: WreckVehicle = {
@@ -171,13 +211,36 @@ export function spawnZoneWreck(
     width: arch.width,
     height: arch.height,
     weight: arch.weight,
-    value: arch.value,
-    color: arch.color,
+    value: golden ? arch.value * GOLDEN_WRECK_MULTIPLIER : arch.value,
+    color: golden ? '#facc15' : arch.color,
     chained: false,
+    golden,
+    despawnSec: golden ? GOLDEN_WRECK_LIFETIME_SEC : undefined,
   };
 
   world.wrecks.push(wreck);
   return wreck;
+}
+
+export function spawnZoneCrate(
+  world: WorldZones,
+  zoneIndex: number,
+  safe?: SafeSpawnContext,
+): ScrapCrate {
+  const clampedZone = Math.max(0, Math.min(ZONES.length - 1, zoneIndex));
+  const { x, y } = findSafeSpotInBiome(clampedZone, safe);
+  const baseValues = [10, 28, 75, 220];
+  const crate: ScrapCrate = {
+    id: world.nextCrateId++,
+    zoneIndex: clampedZone,
+    x,
+    y,
+    size: 22,
+    value: baseValues[clampedZone] ?? 10,
+    color: clampedZone % 2 === 0 ? '#b45309' : '#d97706',
+  };
+  world.crates.push(crate);
+  return crate;
 }
 
 export function queueZoneRespawn(world: WorldZones, zoneIndex: number): void {
@@ -188,30 +251,124 @@ export function queueZoneRespawn(world: WorldZones, zoneIndex: number): void {
 
 export function updateZoneRespawns(
   world: WorldZones,
+  state: GameState,
   truckX: number,
   truckY: number,
   magnetReach: number,
   dt: number,
+  onGoldenSpawn?: (wreck: WreckVehicle) => void,
 ): void {
   const minDistFromTruck = magnetReach + RESPAWN_SAFE_BUFFER;
+
+  // Normal wreck respawns
   for (let i = world.pendingRespawns.length - 1; i >= 0; i--) {
     const entry = world.pendingRespawns[i];
     entry.remainingSec -= dt;
     if (entry.remainingSec <= 0) {
       world.pendingRespawns.splice(i, 1);
-      spawnZoneWreck(world, entry.zoneIndex, {
-        truckX,
-        truckY,
-        minDistFromTruck,
-      });
+      spawnZoneWreck(world, entry.zoneIndex, { truckX, truckY, minDistFromTruck });
+    }
+  }
+
+  // Destructible crate respawns
+  for (let i = world.pendingCrateRespawns.length - 1; i >= 0; i--) {
+    const entry = world.pendingCrateRespawns[i];
+    entry.remainingSec -= dt;
+    if (entry.remainingSec <= 0) {
+      world.pendingCrateRespawns.splice(i, 1);
+      spawnZoneCrate(world, entry.zoneIndex, { truckX, truckY, minDistFromTruck: 160 });
+    }
+  }
+
+  // Golden Wreck despawn countdown (only ticks while untowed)
+  let hasActiveGolden = false;
+  for (let i = world.wrecks.length - 1; i >= 0; i--) {
+    const w = world.wrecks[i];
+    if (!w.golden) continue;
+    hasActiveGolden = true;
+    if (!w.chained && typeof w.despawnSec === 'number') {
+      w.despawnSec -= dt;
+      if (w.despawnSec <= 0) {
+        world.wrecks.splice(i, 1);
+        hasActiveGolden = false;
+      }
+    }
+  }
+
+  // Golden Wreck periodic rare spawn
+  if (!hasActiveGolden) {
+    world.goldenSpawnTimer -= dt;
+    if (world.goldenSpawnTimer <= 0) {
+      world.goldenSpawnTimer =
+        GOLDEN_RESPAWN_MIN_SEC +
+        Math.random() * (GOLDEN_RESPAWN_MAX_SEC - GOLDEN_RESPAWN_MIN_SEC);
+      const targetZone = Math.max(0, Math.min(state.unlockedZones - 1, state.zoneIndex));
+      const goldenWreck = spawnZoneWreck(
+        world,
+        targetZone,
+        { truckX, truckY, minDistFromTruck: Math.max(240, minDistFromTruck) },
+        true,
+      );
+      onGoldenSpawn?.(goldenWreck);
     }
   }
 }
 
+export function checkCrateSmashes(
+  world: WorldZones,
+  truck: TruckState,
+  chained: WreckVehicle[],
+  state: GameState,
+  onSmash: (crate: ScrapCrate, payout: number) => void,
+): void {
+  const mult = getCrusherMultiplier(state);
+  for (let i = world.crates.length - 1; i >= 0; i--) {
+    const crate = world.crates[i];
+    const hitRadius = crate.size * 0.65 + truck.radius;
+    let smashed = Math.hypot(crate.x - truck.x, crate.y - truck.y) <= hitRadius;
+
+    // Chain-whip smash: any towed wreck swinging through a crate shatters it too!
+    if (!smashed) {
+      for (const w of chained) {
+        const wRadius = Math.max(w.width, w.height) * 0.52 + crate.size * 0.55;
+        if (Math.hypot(crate.x - w.x, crate.y - w.y) <= wRadius) {
+          smashed = true;
+          break;
+        }
+      }
+    }
+
+    if (smashed) {
+      world.crates.splice(i, 1);
+      const delay =
+        CRATE_RESPAWN_MIN_SEC + Math.random() * (CRATE_RESPAWN_MAX_SEC - CRATE_RESPAWN_MIN_SEC);
+      world.pendingCrateRespawns.push({ zoneIndex: crate.zoneIndex, remainingSec: delay });
+      const payout = Math.round(crate.value * mult);
+      state.cash += payout;
+      state.totalEarned += payout;
+      onSmash(crate, payout);
+    }
+  }
+}
+
+export function isOnHighwayBoost(x: number, y: number, unlockedZones: number): boolean {
+  if (unlockedZones < 2) return false;
+  return (
+    x >= HIGHWAY_BOOST_RECT.x &&
+    x <= HIGHWAY_BOOST_RECT.x + HIGHWAY_BOOST_RECT.width &&
+    y >= HIGHWAY_BOOST_RECT.y &&
+    y <= HIGHWAY_BOOST_RECT.y + HIGHWAY_BOOST_RECT.height
+  );
+}
+
 export function populateZoneWrecks(world: WorldZones, zoneIndex: number): void {
-  const existing = world.wrecks.filter((w) => w.zoneIndex === zoneIndex).length;
+  const existing = world.wrecks.filter((w) => w.zoneIndex === zoneIndex && !w.golden).length;
   for (let i = existing; i < WRECKS_PER_ZONE; i++) {
     spawnZoneWreck(world, zoneIndex);
+  }
+  const existingCrates = world.crates.filter((c) => c.zoneIndex === zoneIndex).length;
+  for (let i = existingCrates; i < CRATES_PER_ZONE; i++) {
+    spawnZoneCrate(world, zoneIndex);
   }
 }
 
@@ -219,8 +376,12 @@ export function createWorldZones(unlockedZones = 1): WorldZones {
   const world: WorldZones = {
     biomes: ZONES,
     wrecks: [],
+    crates: [],
     pendingRespawns: [],
+    pendingCrateRespawns: [],
+    goldenSpawnTimer: GOLDEN_FIRST_SPAWN_SEC,
     nextWreckId: 1,
+    nextCrateId: 1,
     worldWidth: ZONE_WIDTH * ZONES.length,
     worldHeight: ZONE_HEIGHT,
   };
@@ -233,10 +394,6 @@ export function createWorldZones(unlockedZones = 1): WorldZones {
   return world;
 }
 
-/**
- * Advances zoneProgress on crush and opens the next biome gate once both
- * zoneProgress >= 1 and totalEarned >= nextZone.unlockCost are met.
- */
 export function advanceZoneProgress(
   state: GameState,
   world: WorldZones,

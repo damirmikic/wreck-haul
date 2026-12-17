@@ -15,6 +15,7 @@ import type { WorldPads } from './pads';
 import {
   createBiomePatterns,
   drawBiomeLandmarks,
+  drawCrateArt,
   drawCrusherArt,
   drawTowChainArt,
   drawTruckArt,
@@ -270,8 +271,22 @@ export function renderWorld(
   // Tire tracks on ground
   drawTireMarks(ctx, vfx);
 
-  // Animated Hydraulic Crusher Zone
+  // Animated Hydraulic Crusher Zone + Zone 3 Forward Drop-Off Chute
   drawCrusherArt(ctx, pads.crusher, vfx.crusherSlam, chained.length > 0, renderer.timeSec);
+  if (state.unlockedZones >= 3) {
+    drawCrusherArt(
+      ctx,
+      pads.forwardChute,
+      vfx.crusherSlam,
+      chained.length > 0,
+      renderer.timeSec,
+    );
+  }
+
+  // Destructible scrap crates
+  for (const crate of zones.crates) {
+    drawCrateArt(ctx, crate);
+  }
 
   // 4 Live Drive-Over Upgrade Pads
   const cap = getUpgradeCap(state);
@@ -327,17 +342,40 @@ export function renderWorld(
 
   // Detailed multi-part wreck vehicles
   for (const wreck of renderWrecks) {
-    drawWreckArt(ctx, wreck);
+    drawWreckArt(ctx, wreck, renderer.timeSec);
   }
 
   // Detailed multi-part player tow truck (evolves with TRUCK_TIERS)
   const tier = getTruckTierInfo(state);
   drawTruckArt(ctx, renderTruck, tier.current, tier.tierIndex, renderer.timeSec);
 
-  // Contextual onboarding & wayfinder arrow around truck
+  // Dedicated golden wayfinder arrow for any active untowed Golden Wreck
+  const goldenTarget = zones.wrecks.find((wr) => wr.golden && !wr.chained);
+  if (goldenTarget) {
+    drawWayfinderArrow(
+      ctx,
+      renderTruck.x,
+      renderTruck.y,
+      goldenTarget.x,
+      goldenTarget.y,
+      66 * tier.current.bodyScale,
+      '#facc15',
+      renderer.timeSec,
+    );
+  }
+
+  // Contextual onboarding & wayfinder arrow around truck (points to nearest active drop-off chute)
   const maxCap = getMaxTowCapacity(state);
-  const crusherCx = pads.crusher.x + pads.crusher.width / 2;
-  const crusherCy = pads.crusher.y + pads.crusher.height / 2;
+  const mainCx = pads.crusher.x + pads.crusher.width / 2;
+  const mainCy = pads.crusher.y + pads.crusher.height / 2;
+  const chuteCx = pads.forwardChute.x + pads.forwardChute.width / 2;
+  const chuteCy = pads.forwardChute.y + pads.forwardChute.height / 2;
+  const useForwardChute =
+    state.unlockedZones >= 3 &&
+    Math.hypot(chuteCx - renderTruck.x, chuteCy - renderTruck.y) <
+      Math.hypot(mainCx - renderTruck.x, mainCy - renderTruck.y);
+  const crusherCx = useForwardChute ? chuteCx : mainCx;
+  const crusherCy = useForwardChute ? chuteCy : mainCy;
   const crusherOffScreen =
     Math.abs(crusherCx - renderer.cameraX) > w * 0.45 ||
     Math.abs(crusherCy - renderer.cameraY) > h * 0.45;

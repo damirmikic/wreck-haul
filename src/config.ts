@@ -59,3 +59,28 @@ export const RESPAWN_DELAY_MAX_SEC = 4.0;
 export const RESPAWN_SAFE_BUFFER = 90;
 
 export const CRUSHER_RECT = { x: 430, y: 560, width: 110, height: 80 } as const;
+/** Forward Drop-Off Chute in Zone 3 (Industrial Docks) so players avoid 3000px return trips. */
+export const FORWARD_CHUTE_RECT = { x: 2490, y: 560, width: 110, height: 80 } as const;
+
+// ---- Gameplay Spice (Combo, Golden Wrecks, Nitro, Crates, Highway) ---------
+export const MEGA_HAUL_BONUS_PER_CAR = 0.15;
+export const FULL_LOAD_BONUS = 0.25;
+
+export const GOLDEN_WRECK_MULTIPLIER = 5;
+export const GOLDEN_WRECK_LIFETIME_SEC = 22;
+export const GOLDEN_FIRST_SPAWN_SEC = 18;
+export const GOLDEN_RESPAWN_MIN_SEC = 32;
+export const GOLDEN_RESPAWN_MAX_SEC = 44;
+
+export const NITRO_SPEED_MULT = 1.45;
+export const NITRO_DRAG_REDUCTION = 0.5;
+export const NITRO_DRAIN_PER_SEC = 0.36;
+export const NITRO_PASSIVE_REFILL_PER_SEC = 0.06;
+export const NITRO_CRUSH_REFILL = 0.18;
+
+export const CRATES_PER_ZONE = 6;
+export const CRATE_RESPAWN_MIN_SEC = 10;
+export const CRATE_RESPAWN_MAX_SEC = 16;
+
+export const HIGHWAY_BOOST_RECT = { x: 1200, y: 504, width: 1200, height: 190 } as const;
+export const HIGHWAY_SPEED_MULT = 1.35;

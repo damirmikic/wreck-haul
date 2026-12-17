@@ -4,6 +4,7 @@ import type { WreckVehicle } from '../physics/chain';
 import type { TruckTier, UpgradeKey } from '../state';
 import type { CrusherZone, UpgradePad } from './pads';
 import { PAD_COOLDOWN_SEC } from './pads';
+import type { ScrapCrate } from './zones';
 
 // ---- Deterministic PRNG for procedural ground tiles -------------------------
 function mulberry32(seed: number): () => number {
@@ -181,6 +182,18 @@ export function drawBiomeLandmarks(
     ctx.lineTo(bx + bw, roadY + roadH / 2);
     ctx.stroke();
     ctx.setLineDash([]);
+    // Turbo highway boost chevrons painted on both lanes
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
+    ctx.lineWidth = 3.5;
+    for (let cx = bx + 80; cx < bx + bw - 60; cx += 140) {
+      for (const laneY of [roadY + 46, roadY + roadH - 46]) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 10, laneY - 12);
+        ctx.lineTo(cx + 4, laneY);
+        ctx.lineTo(cx - 10, laneY + 12);
+        ctx.stroke();
+      }
+    }
   } else if (biomeId === 'industrial') {
     // Painted cargo bay lanes
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.28)';
@@ -269,7 +282,7 @@ export function drawCrusherArt(
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#f8fafc';
   ctx.font = '900 12px system-ui';
-  ctx.fillText('CRUSHER', c.x + c.width / 2, c.y + c.height / 2);
+  ctx.fillText(c.label ?? 'CRUSHER', c.x + c.width / 2, c.y + c.height / 2);
 
   // Pulsing DELIVER prompt above crusher when player has towed wrecks
   if (hasChainedWrecks) {
@@ -479,13 +492,62 @@ export function drawTowChainArt(
   ctx.restore();
 }
 
+// ---- Destructible Scrap Crates ---------------------------------------------
+export function drawCrateArt(ctx: CanvasRenderingContext2D, crate: ScrapCrate): void {
+  const hs = crate.size / 2;
+  ctx.save();
+  ctx.translate(crate.x, crate.y);
+
+  // Drop shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+  ctx.fillRect(-hs + 2, -hs + 3, crate.size, crate.size);
+
+  // Crate body
+  ctx.fillStyle = crate.color;
+  ctx.fillRect(-hs, -hs, crate.size, crate.size);
+
+  // Diagonal wood/steel brace
+  ctx.strokeStyle = 'rgba(254, 240, 138, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-hs + 3, -hs + 3);
+  ctx.lineTo(hs - 3, hs - 3);
+  ctx.moveTo(hs - 3, -hs + 3);
+  ctx.lineTo(-hs + 3, hs - 3);
+  ctx.stroke();
+
+  // Outer frame
+  ctx.strokeStyle = '#451a03';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(-hs, -hs, crate.size, crate.size);
+
+  ctx.restore();
+}
+
 // ---- Detailed Multi-Part Wreck Vehicles ------------------------------------
-export function drawWreckArt(ctx: CanvasRenderingContext2D, wreck: WreckVehicle): void {
+export function drawWreckArt(
+  ctx: CanvasRenderingContext2D,
+  wreck: WreckVehicle,
+  timeSec = 0,
+): void {
   const hw = wreck.width / 2;
   const hh = wreck.height / 2;
 
   ctx.save();
   ctx.translate(wreck.x, wreck.y);
+
+  // Pulsing golden halo for rare 5x Golden Wrecks
+  if (wreck.golden) {
+    const pulse = 0.5 + 0.5 * Math.sin(timeSec * 8);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(hw, hh) + 12 + pulse * 5, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(250, 204, 21, ${(0.18 + pulse * 0.16).toFixed(2)})`;
+    ctx.fill();
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+
   ctx.rotate(wreck.angle);
 
   // Soft grounded drop shadow
@@ -600,11 +662,22 @@ export function drawWreckArt(ctx: CanvasRenderingContext2D, wreck: WreckVehicle)
   }
 
   // Crisp outer outline
-  ctx.strokeStyle = wreck.chained ? '#ffd166' : 'rgba(0, 0, 0, 0.65)';
-  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = wreck.golden ? '#fef08a' : wreck.chained ? '#ffd166' : 'rgba(0, 0, 0, 0.65)';
+  ctx.lineWidth = wreck.golden ? 2.6 : 1.8;
   ctx.strokeRect(-hw, -hh, wreck.width, wreck.height);
 
   ctx.restore();
+
+  // Floating 5x badge above untowed Golden Wrecks
+  if (wreck.golden && !wreck.chained) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = '900 11px system-ui';
+    ctx.fillStyle = '#fef08a';
+    const secLeft = typeof wreck.despawnSec === 'number' ? Math.ceil(wreck.despawnSec) : 0;
+    ctx.fillText(`★ 5× (${secLeft}s)`, wreck.x, wreck.y - hh - 16);
+    ctx.restore();
+  }
 }
 
 // ---- Detailed Multi-Part Player Tow Truck (Evolves with Tier) --------------
