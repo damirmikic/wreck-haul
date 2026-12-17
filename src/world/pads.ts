@@ -1,3 +1,4 @@
+import { CRUSHER_RECT, PAD_COOLDOWN_SEC } from '../config';
 import type { GameState, UpgradeKey } from '../state';
 import {
   getCrusherMultiplier,
@@ -8,8 +9,10 @@ import {
 import type { TruckState } from '../physics/truck';
 import type { WreckVehicle } from '../physics/chain';
 import type { BiomeDef, WorldZones } from './zones';
-import { advanceZoneProgress, spawnZoneWreck } from './zones';
+import { advanceZoneProgress, queueZoneRespawn } from './zones';
 import { sound } from '../audio/sfx';
+
+export { PAD_COOLDOWN_SEC };
 
 export interface UpgradePad {
   key: UpgradeKey;
@@ -42,15 +45,16 @@ export interface CrusherZone {
 export interface WorldPads {
   upgradePads: UpgradePad[];
   crusher: CrusherZone;
+  wasInCrusher: boolean;
   feedbacks: FloatingFeedback[];
 }
 
-export const PAD_COOLDOWN_SEC = 0.6;
 const PULSE_DURATION_SEC = 0.45;
 
 export function createPads(): WorldPads {
   return {
-    crusher: { x: 430, y: 560, width: 110, height: 80 },
+    crusher: { ...CRUSHER_RECT },
+    wasInCrusher: false,
     upgradePads: [
       {
         key: 'magnet',
@@ -121,7 +125,7 @@ export function updatePads(
     }
   }
 
-  // Check Crusher Zone delivery
+  // Check Crusher Zone delivery — triggers only on ENTER to prevent park-in-crusher farming
   const c = pads.crusher;
   const inCrusher =
     truck.x >= c.x &&
@@ -129,23 +133,21 @@ export function updatePads(
     truck.y >= c.y &&
     truck.y <= c.y + c.height;
 
-  if (inCrusher && chained.length > 0) {
+  const justEnteredCrusher = inCrusher && !pads.wasInCrusher;
+  pads.wasInCrusher = inCrusher;
+
+  if (justEnteredCrusher && chained.length > 0) {
     const mult = getCrusherMultiplier(state);
     let payout = 0;
-    const respawnZones: number[] = [];
     const crushedIds = new Set<number>();
 
     for (const wreck of chained) {
       payout += Math.round(wreck.value * mult);
       crushedIds.add(wreck.id);
-      respawnZones.push(wreck.zoneIndex);
+      queueZoneRespawn(zones, wreck.zoneIndex);
     }
 
-    // Remove crushed wrecks and spawn fresh ones in their zones
     zones.wrecks = zones.wrecks.filter((w) => !crushedIds.has(w.id));
-    for (const zIdx of respawnZones) {
-      spawnZoneWreck(zones, zIdx);
-    }
 
     const count = chained.length;
     state.cash += payout;
@@ -182,7 +184,7 @@ export function updatePads(
     onCrush?.(payout, count, unlockedBiome);
   }
 
-  // Check 4 live drive-over upgrade pads (auto-purchase + 0.6s cooldown)
+  // Check 4 live drive-over upgrade pads (auto-purchase + 0.6s cooldown + zone cap)
   for (const pad of pads.upgradePads) {
     if (pad.cooldown > 0) {
       pad.cooldown = Math.max(0, pad.cooldown - dt);

@@ -1,8 +1,21 @@
 import {
+  CHAIN_BASE_CAPACITY,
+  CHAIN_MAX_CAPACITY,
+  CRUSHER_MULT_PER_LEVEL,
   LEGACY_SAVE_KEYS,
+  MAGNET_BASE_RADIUS,
+  MAGNET_GROWTH_RATE,
+  MAGNET_MAX_BONUS_RADIUS,
   SAVE_KEY,
   SAVE_VERSION,
+  TRUCK_ACCEL_GAIN,
+  TRUCK_BASE_ACCEL,
+  TRUCK_BASE_SPEED,
+  TRUCK_SPEED_GAIN,
   UPGRADE_ABSOLUTE_MAX_LEVEL,
+  UPGRADE_BASE_COSTS,
+  UPGRADE_CAP_BY_ZONE,
+  UPGRADE_COST_GROWTH,
 } from './config';
 
 export type UpgradeKey = 'engine' | 'magnet' | 'chain' | 'crusher';
@@ -31,9 +44,9 @@ export interface TruckTier {
 
 export const TRUCK_TIERS: TruckTier[] = [
   { id: 'scout', name: 'Scout Rig', requiredCrushes: 0, bodyScale: 1.0, color: '#f59e0b' },
-  { id: 'iron', name: 'Iron Hauler', requiredCrushes: 10, bodyScale: 1.12, color: '#ea580c' },
-  { id: 'monster', name: 'Monster Hauler', requiredCrushes: 30, bodyScale: 1.24, color: '#dc2626' },
-  { id: 'titan', name: 'Titan Rig', requiredCrushes: 65, bodyScale: 1.36, color: '#a855f7' },
+  { id: 'iron', name: 'Iron Hauler', requiredCrushes: 20, bodyScale: 1.12, color: '#ea580c' },
+  { id: 'monster', name: 'Monster Hauler', requiredCrushes: 60, bodyScale: 1.24, color: '#dc2626' },
+  { id: 'titan', name: 'Titan Rig', requiredCrushes: 130, bodyScale: 1.36, color: '#a855f7' },
 ];
 
 export interface GameState {
@@ -48,13 +61,6 @@ export interface GameState {
 }
 
 const UPGRADE_KEYS: UpgradeKey[] = ['engine', 'magnet', 'chain', 'crusher'];
-
-const BASE_COSTS: Record<UpgradeKey, number> = {
-  engine: 25,
-  magnet: 30,
-  chain: 40,
-  crusher: 35,
-};
 
 export function getLocalDateKey(now = new Date()): string {
   const year = now.getFullYear();
@@ -113,28 +119,44 @@ export function recordHaulSize(state: GameState, haulSize: number): void {
   }
 }
 
+export function getUpgradeCap(state: GameState): number {
+  const idx = Math.max(0, Math.min(UPGRADE_CAP_BY_ZONE.length - 1, state.unlockedZones - 1));
+  return UPGRADE_CAP_BY_ZONE[idx];
+}
+
 export function getUpgradeCost(key: UpgradeKey, level: number): number {
-  return Math.round(BASE_COSTS[key] * Math.pow(1.45, level - 1));
+  return Math.round(UPGRADE_BASE_COSTS[key] * Math.pow(UPGRADE_COST_GROWTH, level - 1));
 }
 
 export function getTruckMaxSpeed(state: GameState): number {
-  return 240 + (state.upgrades.engine - 1) * 28;
+  const lvl = Math.max(0, state.upgrades.engine - 1);
+  // Diminishing returns so top speed stays controllable (~405 px/s at Lv 12)
+  return TRUCK_BASE_SPEED + TRUCK_SPEED_GAIN * Math.pow(lvl, 0.82);
 }
 
-export function getTruckTorque(state: GameState): number {
-  return 520 + (state.upgrades.engine - 1) * 85;
+export function getTruckAccel(state: GameState): number {
+  const lvl = Math.max(0, state.upgrades.engine - 1);
+  return TRUCK_BASE_ACCEL + TRUCK_ACCEL_GAIN * Math.pow(lvl, 0.85);
 }
 
 export function getMagnetRadius(state: GameState): number {
-  return 90 + (state.upgrades.magnet - 1) * 18;
+  const lvl = Math.max(0, state.upgrades.magnet - 1);
+  // Diminishing curve capped at MAGNET_BASE_RADIUS + MAGNET_MAX_BONUS_RADIUS (195 px)
+  return MAGNET_BASE_RADIUS + MAGNET_MAX_BONUS_RADIUS * (1 - Math.exp(-MAGNET_GROWTH_RATE * lvl));
 }
 
 export function getMaxTowCapacity(state: GameState): number {
-  return 1 + state.upgrades.chain;
+  const lvl = Math.max(0, state.upgrades.chain - 1);
+  // Lv1:2, Lv2:3, Lv3:4, Lv4:4, Lv5:5, Lv7:6, Lv9:7, Lv12:8
+  const bonus = Math.min(
+    CHAIN_MAX_CAPACITY - CHAIN_BASE_CAPACITY,
+    Math.floor(lvl * 0.55) + (lvl >= 1 ? 1 : 0),
+  );
+  return Math.min(CHAIN_MAX_CAPACITY, CHAIN_BASE_CAPACITY + bonus);
 }
 
 export function getCrusherMultiplier(state: GameState): number {
-  return 1 + (state.upgrades.crusher - 1) * 0.25;
+  return 1 + (state.upgrades.crusher - 1) * CRUSHER_MULT_PER_LEVEL;
 }
 
 export function getTruckTierInfo(state: GameState): {
@@ -166,16 +188,20 @@ export function getTruckTierInfo(state: GameState): {
 export function tryPurchaseUpgrade(
   state: GameState,
   key: UpgradeKey,
-): { purchased: boolean; newLevel: number; cost: number } {
+): { purchased: boolean; newLevel: number; cost: number; capped: boolean } {
   const currentLevel = state.upgrades[key];
+  const cap = getUpgradeCap(state);
   const cost = getUpgradeCost(key, currentLevel);
+  if (currentLevel >= cap) {
+    return { purchased: false, newLevel: currentLevel, cost, capped: true };
+  }
   if (state.cash < cost) {
-    return { purchased: false, newLevel: currentLevel, cost };
+    return { purchased: false, newLevel: currentLevel, cost, capped: false };
   }
   state.cash -= cost;
   state.upgrades[key] = currentLevel + 1;
   saveGameState(state);
-  return { purchased: true, newLevel: state.upgrades[key], cost };
+  return { purchased: true, newLevel: state.upgrades[key], cost, capped: false };
 }
 
 export function saveGameState(state: GameState): void {
@@ -190,12 +216,7 @@ export function saveGameState(state: GameState): void {
 
 type RawSave = Record<string, unknown>;
 
-/**
- * Each entry upgrades a save from version N to N+1.
- * Saves written before versioning existed are treated as version 1.
- */
 const MIGRATIONS: Record<number, (save: RawSave) => RawSave> = {
-  // v1 ("Wreck Haul" prototype) -> v2: unlockedZoneIndex (0-based) became unlockedZones (count)
   1: (save) => {
     if (typeof save.unlockedZones !== 'number' && typeof save.unlockedZoneIndex === 'number') {
       save.unlockedZones = save.unlockedZoneIndex + 1;
@@ -280,11 +301,9 @@ export function loadGameState(): GameState {
     const raw = readRawSave();
     if (!raw) return createGameState();
     const state = sanitize(migrate(raw));
-    // Re-save immediately so legacy/migrated saves land under the current key + version
     saveGameState(state);
     return state;
   } catch {
-    // Corrupt JSON or blocked storage: start fresh rather than crash
     return createGameState();
   }
 }

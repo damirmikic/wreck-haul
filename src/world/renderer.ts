@@ -1,5 +1,6 @@
+import { UPGRADE_ABSOLUTE_MAX_LEVEL } from '../config';
 import type { GameState } from '../state';
-import { getMagnetRadius, getTruckTierInfo, getUpgradeCost } from '../state';
+import { getMagnetRadius, getTruckTierInfo, getUpgradeCap, getUpgradeCost } from '../state';
 import type { TruckState } from '../physics/truck';
 import { getHitchPoint } from '../physics/truck';
 import type { WreckVehicle } from '../physics/chain';
@@ -149,10 +150,13 @@ export function renderWorld(
   ctx.fillText('CRUSHER', c.x + c.width / 2, c.y + c.height / 2 + 4);
 
   // Upgrade pads
+  const cap = getUpgradeCap(state);
   for (const pad of pads.upgradePads) {
     const level = state.upgrades[pad.key];
     const cost = getUpgradeCost(pad.key, level);
-    const canAfford = state.cash >= cost;
+    const isMaxed = level >= UPGRADE_ABSOLUTE_MAX_LEVEL;
+    const isZoneCapped = !isMaxed && level >= cap;
+    const canAfford = !isMaxed && !isZoneCapped && state.cash >= cost;
 
     if (pad.pulse > 0) {
       const t = 1 - pad.pulse;
@@ -171,7 +175,7 @@ export function renderWorld(
     ctx.fillStyle = canAfford ? 'rgba(46, 204, 113, 0.22)' : 'rgba(255, 255, 255, 0.06)';
     ctx.fill();
     ctx.lineWidth = canAfford ? 3 : 2;
-    ctx.strokeStyle = canAfford ? pad.accentColor : '#64748b';
+    ctx.strokeStyle = canAfford ? pad.accentColor : isMaxed ? '#a855f7' : '#64748b';
     ctx.stroke();
 
     if (pad.cooldown > 0) {
@@ -189,10 +193,11 @@ export function renderWorld(
     ctx.fillText(pad.label, pad.x, pad.y - 10);
     ctx.fillStyle = pad.accentColor;
     ctx.font = 'bold 10px system-ui';
-    ctx.fillText(`Lv.${level}`, pad.x, pad.y + 4);
-    ctx.fillStyle = canAfford ? '#ffd166' : '#94a3b8';
+    ctx.fillText(`Lv.${level}/${cap}`, pad.x, pad.y + 4);
+    ctx.fillStyle = isMaxed ? '#c084fc' : canAfford ? '#ffd166' : '#94a3b8';
     ctx.font = 'bold 11px system-ui';
-    ctx.fillText(`$${cost}`, pad.x, pad.y + 18);
+    const costLabel = isMaxed ? 'MAX' : isZoneCapped ? `Z${state.unlockedZones + 1} CAP` : `$${cost}`;
+    ctx.fillText(costLabel, pad.x, pad.y + 18);
   }
 
   // Subtle magnet radius indicator around truck

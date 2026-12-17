@@ -2,13 +2,21 @@ import { InputController } from './input';
 import {
   getMagnetRadius,
   getMaxTowCapacity,
+  getTruckAccel,
+  getTruckMaxSpeed,
   loadGameState,
   recordHaulSize,
   saveGameState,
 } from './state';
 import { createTruck, stepTruck } from './physics/truck';
 import { collectWrecks, stepChain, type WreckVehicle } from './physics/chain';
-import { createWorldZones, ZONE_HEIGHT, ZONE_WIDTH, ZONES } from './world/zones';
+import {
+  createWorldZones,
+  updateZoneRespawns,
+  ZONE_HEIGHT,
+  ZONE_WIDTH,
+  ZONES,
+} from './world/zones';
 import { createPads, updatePads } from './world/pads';
 import { createRenderer, renderWorld, triggerShake } from './world/renderer';
 import { initDailyChecklist, syncDailyChecklist } from './ui/daily';
@@ -77,10 +85,15 @@ function boot(): void {
       truck,
       input.getMoveVector(),
       dt,
+      getTruckMaxSpeed(state),
+      getTruckAccel(state),
       state.upgrades.engine - 1,
       towedWeight,
       bounds,
     );
+
+    const magnetRadius = getMagnetRadius(state);
+    updateZoneRespawns(zones, truck.x, truck.y, magnetRadius + truck.radius, dt);
 
     // Track active biome based on truck's horizontal position
     state.zoneIndex = Math.max(
@@ -92,7 +105,7 @@ function boot(): void {
     chained = collectWrecks(
       truck,
       zones.wrecks,
-      getMagnetRadius(state),
+      magnetRadius,
       getMaxTowCapacity(state),
     );
     if (chained.length > prevChainedCount) {

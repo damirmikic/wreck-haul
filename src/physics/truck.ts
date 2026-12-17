@@ -1,4 +1,9 @@
-import { MoveInput } from "../input";
+import {
+  TRUCK_MIN_DRAG_FACTOR,
+  TRUCK_TORQUE_MITIGATION,
+  TRUCK_WEIGHT_DRAG_COEFF,
+} from '../config';
+import type { MoveInput } from '../input';
 
 export interface TruckState {
   x: number;
@@ -18,15 +23,18 @@ export function stepTruck(
   truck: TruckState,
   input: MoveInput,
   dt: number,
+  maxSpeed: number,
+  accel: number,
   torqueLevel: number,
   towedWeight: number,
-  bounds: { width: number; height: number }
-) {
-  const maxSpeed = 250 + torqueLevel * 28;
-  const accel = 780 + torqueLevel * 95;
-  // Heavier vehicles (bus, container, tank) apply noticeably stronger drag, mitigated by Engine Torque
-  const effectiveWeight = towedWeight / (1 + torqueLevel * 0.14);
-  const dragPenalty = Math.max(0.45, 1 / (1 + effectiveWeight * 0.085));
+  bounds: { width: number; height: number },
+): void {
+  // Heavier vehicles (bus, container, tank) apply stronger drag, mitigated by Engine Torque
+  const effectiveWeight = towedWeight / (1 + torqueLevel * TRUCK_TORQUE_MITIGATION);
+  const dragPenalty = Math.max(
+    TRUCK_MIN_DRAG_FACTOR,
+    1 / (1 + effectiveWeight * TRUCK_WEIGHT_DRAG_COEFF),
+  );
 
   const targetVx = input.x * maxSpeed * dragPenalty;
   const targetVy = input.y * maxSpeed * dragPenalty;

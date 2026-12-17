@@ -1,5 +1,16 @@
+import {
+  CRUSHER_RECT,
+  RESPAWN_DELAY_MAX_SEC,
+  RESPAWN_DELAY_MIN_SEC,
+  RESPAWN_SAFE_BUFFER,
+  WRECKS_PER_ZONE,
+  ZONE_HEIGHT,
+  ZONE_WIDTH,
+} from '../config';
 import type { WreckVehicle } from '../physics/chain';
 import type { GameState } from '../state';
+
+export { ZONE_HEIGHT, ZONE_WIDTH, WRECKS_PER_ZONE };
 
 export interface WreckArchetype {
   kind: string;
@@ -22,17 +33,19 @@ export interface BiomeDef {
   spawnTable: WreckArchetype[];
 }
 
+export interface PendingRespawn {
+  zoneIndex: number;
+  remainingSec: number;
+}
+
 export interface WorldZones {
   biomes: BiomeDef[];
   wrecks: WreckVehicle[];
+  pendingRespawns: PendingRespawn[];
   nextWreckId: number;
   worldWidth: number;
   worldHeight: number;
 }
-
-export const ZONE_WIDTH = 1200;
-export const ZONE_HEIGHT = 1200;
-export const WRECKS_PER_ZONE = 10;
 
 export const ZONES: BiomeDef[] = [
   {
@@ -53,8 +66,8 @@ export const ZONES: BiomeDef[] = [
     name: 'Desert Highway',
     groundColor: '#4c3e2e',
     accentColor: '#f59e0b',
-    unlockCost: 180,
-    crushesToUnlock: 8,
+    unlockCost: 3000,
+    crushesToUnlock: 90,
     bounds: { x: ZONE_WIDTH, y: 0, width: ZONE_WIDTH, height: ZONE_HEIGHT },
     spawnTable: [
       { kind: 'muscle', weight: 2.0, value: 55, width: 38, height: 22, color: '#c44536', spawnWeight: 55 },
@@ -66,8 +79,8 @@ export const ZONES: BiomeDef[] = [
     name: 'Industrial Docks',
     groundColor: '#243038',
     accentColor: '#38bdf8',
-    unlockCost: 900,
-    crushesToUnlock: 14,
+    unlockCost: 38000,
+    crushesToUnlock: 210,
     bounds: { x: ZONE_WIDTH * 2, y: 0, width: ZONE_WIDTH, height: ZONE_HEIGHT },
     spawnTable: [
       { kind: 'forklift', weight: 3.2, value: 175, width: 38, height: 26, color: '#e09f3e', spawnWeight: 45 },
@@ -79,8 +92,8 @@ export const ZONES: BiomeDef[] = [
     name: 'Boneyard Proving Grounds',
     groundColor: '#2e3326',
     accentColor: '#84cc16',
-    unlockCost: 3500,
-    crushesToUnlock: 20,
+    unlockCost: 280000,
+    crushesToUnlock: 360,
     bounds: { x: ZONE_WIDTH * 3, y: 0, width: ZONE_WIDTH, height: ZONE_HEIGHT },
     spawnTable: [
       { kind: 'humvee', weight: 4.8, value: 520, width: 46, height: 26, color: '#586f49', spawnWeight: 50 },
@@ -89,7 +102,6 @@ export const ZONES: BiomeDef[] = [
   },
 ];
 
-// Alias for existing imports
 export const BIOMES = ZONES;
 
 function pickArchetype(table: WreckArchetype[]): WreckArchetype {
@@ -102,24 +114,45 @@ function pickArchetype(table: WreckArchetype[]): WreckArchetype {
   return table[0];
 }
 
-export function spawnZoneWreck(world: WorldZones, zoneIndex: number): WreckVehicle {
+export interface SafeSpawnContext {
+  truckX: number;
+  truckY: number;
+  minDistFromTruck: number;
+}
+
+export function spawnZoneWreck(
+  world: WorldZones,
+  zoneIndex: number,
+  safe?: SafeSpawnContext,
+): WreckVehicle {
   const clampedZone = Math.max(0, Math.min(ZONES.length - 1, zoneIndex));
   const biome = ZONES[clampedZone];
   const arch = pickArchetype(biome.spawnTable);
 
   const margin = 90;
-  let x = biome.bounds.x + margin + Math.random() * (biome.bounds.width - margin * 2);
-  let y = biome.bounds.y + margin + Math.random() * (biome.bounds.height - margin * 2);
+  const crusherCenterX = CRUSHER_RECT.x + CRUSHER_RECT.width / 2;
+  const crusherCenterY = CRUSHER_RECT.y + CRUSHER_RECT.height / 2;
+  const minDistFromCrusher = Math.max(260, (safe?.minDistFromTruck ?? 0));
 
-  // Keep zone 0 spawns outside the central crusher/upgrade-pad base area
-  if (clampedZone === 0) {
-    const dx = x - 600;
-    const dy = y - 640;
-    if (Math.hypot(dx, dy) < 220) {
-      const angle = Math.atan2(dy, dx) || Math.random() * Math.PI * 2;
-      x = Math.max(margin, Math.min(ZONE_WIDTH - margin, 600 + Math.cos(angle) * 260));
-      y = Math.max(margin, Math.min(ZONE_HEIGHT - margin, 640 + Math.sin(angle) * 260));
-    }
+  let x = biome.bounds.x + margin;
+  let y = biome.bounds.y + margin;
+
+  // Try up to 18 random positions to stay outside both truck magnet range and base/crusher
+  for (let attempt = 0; attempt < 18; attempt++) {
+    const cx = biome.bounds.x + margin + Math.random() * (biome.bounds.width - margin * 2);
+    const cy = biome.bounds.y + margin + Math.random() * (biome.bounds.height - margin * 2);
+    x = cx;
+    y = cy;
+
+    const tooCloseToBase =
+      clampedZone === 0 &&
+      (Math.hypot(cx - 600, cy - 660) < 250 ||
+        Math.hypot(cx - crusherCenterX, cy - crusherCenterY) < minDistFromCrusher);
+
+    const tooCloseToTruck =
+      safe !== undefined && Math.hypot(cx - safe.truckX, cy - safe.truckY) < safe.minDistFromTruck;
+
+    if (!tooCloseToBase && !tooCloseToTruck) break;
   }
 
   const wreck: WreckVehicle = {
@@ -143,6 +176,34 @@ export function spawnZoneWreck(world: WorldZones, zoneIndex: number): WreckVehic
   return wreck;
 }
 
+export function queueZoneRespawn(world: WorldZones, zoneIndex: number): void {
+  const delay =
+    RESPAWN_DELAY_MIN_SEC + Math.random() * (RESPAWN_DELAY_MAX_SEC - RESPAWN_DELAY_MIN_SEC);
+  world.pendingRespawns.push({ zoneIndex, remainingSec: delay });
+}
+
+export function updateZoneRespawns(
+  world: WorldZones,
+  truckX: number,
+  truckY: number,
+  magnetReach: number,
+  dt: number,
+): void {
+  const minDistFromTruck = magnetReach + RESPAWN_SAFE_BUFFER;
+  for (let i = world.pendingRespawns.length - 1; i >= 0; i--) {
+    const entry = world.pendingRespawns[i];
+    entry.remainingSec -= dt;
+    if (entry.remainingSec <= 0) {
+      world.pendingRespawns.splice(i, 1);
+      spawnZoneWreck(world, entry.zoneIndex, {
+        truckX,
+        truckY,
+        minDistFromTruck,
+      });
+    }
+  }
+}
+
 export function populateZoneWrecks(world: WorldZones, zoneIndex: number): void {
   const existing = world.wrecks.filter((w) => w.zoneIndex === zoneIndex).length;
   for (let i = existing; i < WRECKS_PER_ZONE; i++) {
@@ -154,6 +215,7 @@ export function createWorldZones(unlockedZones = 1): WorldZones {
   const world: WorldZones = {
     biomes: ZONES,
     wrecks: [],
+    pendingRespawns: [],
     nextWreckId: 1,
     worldWidth: ZONE_WIDTH * ZONES.length,
     worldHeight: ZONE_HEIGHT,
