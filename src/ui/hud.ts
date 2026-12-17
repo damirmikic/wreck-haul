@@ -67,6 +67,17 @@ function drawTruckSilhouette(
   ctx.restore();
 }
 
+let cachedCashValue = -1;
+let cachedCashText = '$0';
+
+function formatCash(value: number): string {
+  if (value !== cachedCashValue) {
+    cachedCashValue = value;
+    cachedCashText = `$${value.toLocaleString()}`;
+  }
+  return cachedCashText;
+}
+
 /**
  * Draws the compact top HUD bar (cash, active biome, zone gate progress,
  * and next-truck silhouette + %) pinned to the top edge so it never overlaps
@@ -78,7 +89,7 @@ export function drawHud(
   viewportWidth: number,
 ): void {
   const pad = 10;
-  const barHeight = 52;
+  const barHeight = 54;
   const barWidth = Math.min(viewportWidth - pad * 2, 760);
   const barX = (viewportWidth - barWidth) / 2;
   const barY = pad;
@@ -86,21 +97,42 @@ export function drawHud(
 
   ctx.save();
 
-  // Top bar container
-  drawRoundedRect(ctx, barX, barY, barWidth, barHeight, 12);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+  // Soft HUD shadow
+  drawRoundedRect(ctx, barX, barY + 3, barWidth, barHeight, 13);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-  ctx.lineWidth = 1;
+
+  // Top bar container
+  drawRoundedRect(ctx, barX, barY, barWidth, barHeight, 13);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+  ctx.lineWidth = 1.2;
   ctx.stroke();
 
-  // 1) Cash (left)
-  const cashX = barX + 14;
+  // 1) Golden Coin Icon + Cash (left)
+  const coinX = barX + 20;
+  const coinY = barY + barHeight / 2;
+  ctx.beginPath();
+  ctx.arc(coinX, coinY, 9, 0, Math.PI * 2);
+  ctx.fillStyle = '#f59e0b';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(coinX, coinY, 6.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#fde047';
+  ctx.fill();
+  ctx.fillStyle = '#92400e';
+  ctx.font = '900 10px system-ui';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('$', coinX, coinY + 0.5);
+
+  const cashX = barX + 35;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#ffd166';
-  ctx.font = compact ? 'bold 16px system-ui' : 'bold 19px system-ui';
-  ctx.fillText(`$${state.cash.toLocaleString()}`, cashX, barY + barHeight / 2);
+  ctx.font = compact ? '900 16px system-ui' : '900 19px system-ui';
+  ctx.fillText(formatCash(state.cash), cashX, barY + barHeight / 2);
 
   // 2) Active Biome + Zone Gate Progress (center)
   const activeZone = ZONES[state.zoneIndex] ?? ZONES[0];

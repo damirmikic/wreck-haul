@@ -2,12 +2,21 @@ import { UPGRADE_ABSOLUTE_MAX_LEVEL } from '../config';
 import type { GameState } from '../state';
 import { getMagnetRadius, getTruckTierInfo, getUpgradeCap, getUpgradeCost } from '../state';
 import type { TruckState } from '../physics/truck';
-import { getHitchPoint } from '../physics/truck';
 import type { WreckVehicle } from '../physics/chain';
 import type { WorldZones } from './zones';
 import { ZONE_HEIGHT, ZONE_WIDTH, ZONES } from './zones';
 import type { WorldPads } from './pads';
-import { PAD_COOLDOWN_SEC } from './pads';
+import {
+  createBiomePatterns,
+  drawBiomeLandmarks,
+  drawCrusherArt,
+  drawTowChainArt,
+  drawTruckArt,
+  drawUpgradePadArt,
+  drawWreckArt,
+  type BiomePatterns,
+} from './art';
+import { drawParticles, drawTireMarks, type VfxState } from './vfx';
 import { drawHud } from '../ui/hud';
 
 export interface JoystickVisual {
@@ -19,10 +28,12 @@ export interface JoystickVisual {
 export interface Renderer {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
+  patterns: BiomePatterns;
   cameraX: number;
   cameraY: number;
   shakeTime: number;
   shakeIntensity: number;
+  timeSec: number;
 }
 
 export function createRenderer(canvas: HTMLCanvasElement, startX = 600, startY = 600): Renderer {
@@ -42,10 +53,12 @@ export function createRenderer(canvas: HTMLCanvasElement, startX = 600, startY =
   return {
     canvas,
     ctx,
+    patterns: createBiomePatterns(ctx),
     cameraX: startX,
     cameraY: startY,
     shakeTime: 0,
     shakeIntensity: 0,
+    timeSec: 0,
   };
 }
 
@@ -60,6 +73,7 @@ export function renderWorld(
   chained: WreckVehicle[],
   zones: WorldZones,
   pads: WorldPads,
+  vfx: VfxState,
   state: GameState,
   joystick: JoystickVisual | null,
   dt: number,
@@ -67,11 +81,20 @@ export function renderWorld(
   const { ctx } = renderer;
   const w = window.innerWidth;
   const h = window.innerHeight;
+  renderer.timeSec += dt;
 
-  // Smooth camera follow
+  // Smooth camera follow clamped to the world with slight preview margin for locked gates
+  const worldRight = Math.min(zones.worldWidth, state.unlockedZones * ZONE_WIDTH + 140);
+  const minCamX = Math.min(w / 2, worldRight / 2);
+  const maxCamX = Math.max(minCamX, worldRight - w / 2);
+  const minCamY = Math.min(h / 2, ZONE_HEIGHT / 2);
+  const maxCamY = Math.max(minCamY, ZONE_HEIGHT - h / 2);
+
+  const targetCamX = Math.max(minCamX, Math.min(maxCamX, truck.x));
+  const targetCamY = Math.max(minCamY, Math.min(maxCamY, truck.y));
   const lerp = 1 - Math.exp(-8 * dt);
-  renderer.cameraX += (truck.x - renderer.cameraX) * lerp;
-  renderer.cameraY += (truck.y - renderer.cameraY) * lerp;
+  renderer.cameraX += (targetCamX - renderer.cameraX) * lerp;
+  renderer.cameraY += (targetCamY - renderer.cameraY) * lerp;
 
   let shakeX = 0;
   let shakeY = 0;
@@ -82,74 +105,81 @@ export function renderWorld(
   }
 
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = '#181a1d';
+  ctx.fillStyle = '#14171c';
   ctx.fillRect(0, 0, w, h);
 
   ctx.save();
   ctx.translate(w / 2 - renderer.cameraX + shakeX, h / 2 - renderer.cameraY + shakeY);
 
-  // Biomes
+  // Textured Biomes + Landmarks
   for (let i = 0; i < zones.biomes.length; i++) {
     const biome = zones.biomes[i];
     const locked = i >= state.unlockedZones;
-    ctx.fillStyle = biome.groundColor;
-    ctx.fillRect(biome.bounds.x, biome.bounds.y, biome.bounds.width, biome.bounds.height);
+    const { x, y, width, height } = biome.bounds;
+    const pattern = renderer.patterns[biome.id as keyof BiomePatterns];
+
+    ctx.fillStyle = pattern ?? biome.groundColor;
+    ctx.fillRect(x, y, width, height);
+
+    drawBiomeLandmarks(ctx, biome.id, x, y, width, height);
+
     if (locked) {
-      ctx.fillStyle = 'rgba(10, 12, 16, 0.55)';
-      ctx.fillRect(biome.bounds.x, biome.bounds.y, biome.bounds.width, biome.bounds.height);
+      ctx.fillStyle = 'rgba(10, 14, 20, 0.58)';
+      ctx.fillRect(x, y, width, height);
     }
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(biome.bounds.x, biome.bounds.y, biome.bounds.width, biome.bounds.height);
+
+    // Subtle biome seam border
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, width, height);
   }
+
+  // Industrial steel wall border around the outer perimeter
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, zones.worldWidth - 10, ZONE_HEIGHT - 10);
 
   // Next locked biome gate barrier
   if (state.unlockedZones < ZONES.length) {
     const gateX = state.unlockedZones * ZONE_WIDTH;
     const nextBiome = ZONES[state.unlockedZones];
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
-    ctx.fillRect(gateX - 10, 0, 20, ZONE_HEIGHT);
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.18)';
+    ctx.fillRect(gateX - 12, 0, 24, ZONE_HEIGHT);
     ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 4;
-    ctx.setLineDash([18, 12]);
+    ctx.lineWidth = 5;
+    ctx.setLineDash([20, 14]);
     ctx.beginPath();
     ctx.moveTo(gateX, 0);
     ctx.lineTo(gateX, ZONE_HEIGHT);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Gate signpost near middle
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-    ctx.fillRect(gateX - 96, 550, 192, 62);
+    // Gate signpost
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.fillRect(gateX - 108, 548, 216, 66);
     ctx.strokeStyle = nextBiome.accentColor;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(gateX - 96, 550, 192, 62);
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(gateX - 108, 548, 216, 66);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 12px system-ui';
-    ctx.fillText(`LOCKED: ${nextBiome.name}`, gateX, 574);
+    ctx.font = '800 12px system-ui';
+    ctx.fillText(`LOCKED: ${nextBiome.name.toUpperCase()}`, gateX, 574);
     ctx.fillStyle = '#ffd166';
-    ctx.font = 'bold 11px system-ui';
+    ctx.font = '700 11px system-ui';
     ctx.fillText(
-      `Progress ${Math.round(state.zoneProgress * 100)}% · $${nextBiome.unlockCost} Earned`,
+      `Progress ${Math.round(state.zoneProgress * 100)}% · $${nextBiome.unlockCost.toLocaleString()} Earned`,
       gateX,
       596,
     );
   }
 
-  // Crusher zone
-  const c = pads.crusher;
-  ctx.fillStyle = 'rgba(235, 94, 40, 0.25)';
-  ctx.fillRect(c.x, c.y, c.width, c.height);
-  ctx.strokeStyle = '#eb5e28';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(c.x, c.y, c.width, c.height);
-  ctx.fillStyle = '#fff';
-  ctx.font = 'bold 12px system-ui';
-  ctx.textAlign = 'center';
-  ctx.fillText('CRUSHER', c.x + c.width / 2, c.y + c.height / 2 + 4);
+  // Tire tracks on ground
+  drawTireMarks(ctx, vfx);
 
-  // Upgrade pads
+  // Animated Hydraulic Crusher Zone
+  drawCrusherArt(ctx, pads.crusher, vfx.crusherSlam, chained.length > 0, renderer.timeSec);
+
+  // 4 Live Drive-Over Upgrade Pads
   const cap = getUpgradeCap(state);
   for (const pad of pads.upgradePads) {
     const level = state.upgrades[pad.key];
@@ -157,132 +187,58 @@ export function renderWorld(
     const isMaxed = level >= UPGRADE_ABSOLUTE_MAX_LEVEL;
     const isZoneCapped = !isMaxed && level >= cap;
     const canAfford = !isMaxed && !isZoneCapped && state.cash >= cost;
-
-    if (pad.pulse > 0) {
-      const t = 1 - pad.pulse;
-      ctx.beginPath();
-      ctx.arc(pad.x, pad.y, pad.radius + t * 28, 0, Math.PI * 2);
-      ctx.strokeStyle = pad.accentColor;
-      ctx.globalAlpha = pad.pulse * 0.85;
-      ctx.lineWidth = 4;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-
-    const scaleBoost = pad.pulse > 0 ? 1 + pad.pulse * 0.1 : 1;
-    ctx.beginPath();
-    ctx.arc(pad.x, pad.y, pad.radius * scaleBoost, 0, Math.PI * 2);
-    ctx.fillStyle = canAfford ? 'rgba(46, 204, 113, 0.22)' : 'rgba(255, 255, 255, 0.06)';
-    ctx.fill();
-    ctx.lineWidth = canAfford ? 3 : 2;
-    ctx.strokeStyle = canAfford ? pad.accentColor : isMaxed ? '#a855f7' : '#64748b';
-    ctx.stroke();
-
-    if (pad.cooldown > 0) {
-      const frac = pad.cooldown / PAD_COOLDOWN_SEC;
-      ctx.beginPath();
-      ctx.arc(pad.x, pad.y, pad.radius + 4, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#ffd166';
-      ctx.stroke();
-    }
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 9px system-ui';
-    ctx.fillText(pad.label, pad.x, pad.y - 10);
-    ctx.fillStyle = pad.accentColor;
-    ctx.font = 'bold 10px system-ui';
-    ctx.fillText(`Lv.${level}/${cap}`, pad.x, pad.y + 4);
-    ctx.fillStyle = isMaxed ? '#c084fc' : canAfford ? '#ffd166' : '#94a3b8';
-    ctx.font = 'bold 11px system-ui';
-    const costLabel = isMaxed ? 'MAX' : isZoneCapped ? `Z${state.unlockedZones + 1} CAP` : `$${cost}`;
-    ctx.fillText(costLabel, pad.x, pad.y + 18);
+    drawUpgradePadArt(
+      ctx,
+      pad,
+      level,
+      cap,
+      cost,
+      isMaxed,
+      isZoneCapped,
+      canAfford,
+      state.unlockedZones,
+      renderer.timeSec,
+    );
   }
 
-  // Subtle magnet radius indicator around truck
-  ctx.beginPath();
-  ctx.arc(truck.x, truck.y, getMagnetRadius(state) + truck.radius, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  // Tow chain connecting hitch -> chained wrecks
-  if (chained.length > 0) {
-    const hitch = getHitchPoint(truck);
-    ctx.beginPath();
-    ctx.moveTo(hitch.x, hitch.y);
-    for (const wreck of chained) {
-      ctx.lineTo(wreck.x, wreck.y);
-    }
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-  }
-
-  // Wrecks (sized & styled by archetype: sedan, bus, container, tank, etc.)
-  for (const wreck of zones.wrecks) {
-    ctx.save();
-    ctx.translate(wreck.x, wreck.y);
-    ctx.rotate(wreck.angle);
-    const hw = wreck.width / 2;
-    const hh = wreck.height / 2;
-    ctx.fillStyle = wreck.color;
-    ctx.fillRect(-hw, -hh, wreck.width, wreck.height);
-    ctx.strokeStyle = wreck.chained ? '#ffd166' : 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(-hw, -hh, wreck.width, wreck.height);
-
-    // Distinct silhouette details for heavy vehicles
-    if (wreck.kind === 'bus') {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
-      ctx.fillRect(-hw + 6, -hh + 3, wreck.width - 12, 4);
-      ctx.fillRect(-hw + 6, hh - 7, wreck.width - 12, 4);
-    } else if (wreck.kind === 'container') {
-      ctx.strokeStyle = 'rgba(0,0,0,0.28)';
-      ctx.lineWidth = 1.5;
-      for (let rx = -hw + 8; rx < hw - 4; rx += 10) {
-        ctx.beginPath();
-        ctx.moveTo(rx, -hh + 2);
-        ctx.lineTo(rx, hh - 2);
-        ctx.stroke();
-      }
-    } else if (wreck.kind === 'tank') {
-      ctx.fillStyle = '#2b3022';
-      ctx.beginPath();
-      ctx.arc(-2, 0, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillRect(4, -2.5, 22, 5);
-    }
-
-    ctx.restore();
-  }
-
-  // Player tow truck (evolves with TRUCK_TIERS)
-  const tier = getTruckTierInfo(state);
+  // Rotating magnetic field indicator around truck
+  const magR = getMagnetRadius(state) + truck.radius;
   ctx.save();
   ctx.translate(truck.x, truck.y);
-  ctx.rotate(truck.angle);
-  const truckLen = truck.radius * 2.2 * tier.current.bodyScale;
-  const truckWid = truck.radius * 1.45 * tier.current.bodyScale;
-  ctx.fillStyle = tier.current.color;
-  ctx.fillRect(-truckLen / 2, -truckWid / 2, truckLen, truckWid);
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(-truckLen / 2, -truckWid / 2, truckLen, truckWid);
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(truckLen * 0.08, -truckWid / 2 + 4, truckLen * 0.28, truckWid - 8);
+  ctx.rotate(renderer.timeSec * 0.6);
+  ctx.beginPath();
+  ctx.arc(0, 0, magR, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.2)';
+  ctx.lineWidth = 1.8;
+  ctx.setLineDash([12, 10]);
+  ctx.stroke();
+  ctx.setLineDash([]);
   ctx.restore();
+
+  // Metallic interlocking tow chain links
+  drawTowChainArt(ctx, truck, chained);
+
+  // Detailed multi-part wreck vehicles
+  for (const wreck of zones.wrecks) {
+    drawWreckArt(ctx, wreck);
+  }
+
+  // Detailed multi-part player tow truck (evolves with TRUCK_TIERS)
+  const tier = getTruckTierInfo(state);
+  drawTruckArt(ctx, truck, tier.current, tier.tierIndex, renderer.timeSec);
+
+  // Particles, scrap debris, sparks, and flying golden coins
+  drawParticles(ctx, vfx);
 
   // Floating upgrade & cash confirmation texts
   for (const fb of pads.feedbacks) {
     const alpha = Math.max(0, Math.min(1, fb.life / fb.maxLife));
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.font = 'bold 14px system-ui';
+    ctx.font = '900 15px system-ui';
     ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-    ctx.fillText(fb.text, fb.x + 1, fb.y + 1);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.fillText(fb.text, fb.x + 1.5, fb.y + 1.5);
     ctx.fillStyle = fb.color;
     ctx.fillText(fb.text, fb.x, fb.y);
     ctx.restore();
@@ -301,18 +257,21 @@ export function renderWorld(
 
     ctx.beginPath();
     ctx.arc(joystick.origin.x, joystick.origin.y, joystick.maxRadius, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
     ctx.lineWidth = 2;
     ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(knobX, knobY, 22, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 209, 102, 0.75)';
+    ctx.fillStyle = 'rgba(255, 209, 102, 0.85)';
     ctx.fill();
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 2;
+    ctx.stroke();
   }
 
-  // Top HUD bar (cash, active biome, zone gate progress, next-truck silhouette %)
+  // Top HUD bar
   drawHud(ctx, state, w);
 }

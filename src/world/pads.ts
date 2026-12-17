@@ -112,7 +112,12 @@ export function updatePads(
   zones: WorldZones,
   state: GameState,
   dt: number,
-  onCrush?: (payout: number, count: number, unlockedBiome: BiomeDef | null) => void,
+  onCrush?: (
+    payout: number,
+    count: number,
+    unlockedBiome: BiomeDef | null,
+    wreckColors: string[],
+  ) => void,
   onUpgrade?: (pad: UpgradePad, newLevel: number) => void,
 ): void {
   // Update floating confirmation texts
@@ -140,10 +145,12 @@ export function updatePads(
     const mult = getCrusherMultiplier(state);
     let payout = 0;
     const crushedIds = new Set<number>();
+    const wreckColors: string[] = [];
 
     for (const wreck of chained) {
       payout += Math.round(wreck.value * mult);
       crushedIds.add(wreck.id);
+      wreckColors.push(wreck.color);
       queueZoneRespawn(zones, wreck.zoneIndex);
     }
 
@@ -181,7 +188,7 @@ export function updatePads(
       });
     }
 
-    onCrush?.(payout, count, unlockedBiome);
+    onCrush?.(payout, count, unlockedBiome, wreckColors);
   }
 
   // Check 4 live drive-over upgrade pads (auto-purchase + 0.6s cooldown + zone cap)

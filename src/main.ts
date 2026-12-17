@@ -4,6 +4,7 @@ import {
   getMaxTowCapacity,
   getTruckAccel,
   getTruckMaxSpeed,
+  getTruckTierInfo,
   loadGameState,
   recordHaulSize,
   saveGameState,
@@ -19,6 +20,13 @@ import {
 } from './world/zones';
 import { createPads, updatePads } from './world/pads';
 import { createRenderer, renderWorld, triggerShake } from './world/renderer';
+import {
+  createVfxState,
+  spawnCrushBurst,
+  spawnLockSparks,
+  spawnUpgradeBurst,
+  updateVfx,
+} from './world/vfx';
 import { initDailyChecklist, syncDailyChecklist } from './ui/daily';
 import { initMuteButton, sound } from './audio/sfx';
 import { portal } from './sdk/portal';
@@ -48,6 +56,7 @@ function boot(): void {
   const truck = createTruck(600, 600);
   const zones = createWorldZones(state.unlockedZones);
   const pads = createPads();
+  const vfx = createVfxState();
   const renderer = createRenderer(canvas, truck.x, truck.y);
 
   initDailyChecklist(hudRoot);
@@ -110,9 +119,15 @@ function boot(): void {
     );
     if (chained.length > prevChainedCount) {
       sound.playLock();
+      for (let i = prevChainedCount; i < chained.length; i++) {
+        spawnLockSparks(vfx, chained[i].x, chained[i].y);
+      }
     }
     recordHaulSize(state, chained.length);
     stepChain(truck, chained, dt);
+
+    const tierInfo = getTruckTierInfo(state);
+    updateVfx(vfx, truck.x, truck.y, truck.vx, truck.vy, truck.angle, tierInfo.current.bodyScale, dt);
 
     updatePads(
       pads,
@@ -121,10 +136,18 @@ function boot(): void {
       zones,
       state,
       dt,
-      (_payout, _count, unlockedBiome) => {
+      (_payout, count, unlockedBiome, wreckColors) => {
+        spawnCrushBurst(
+          vfx,
+          pads.crusher.x + pads.crusher.width / 2,
+          pads.crusher.y + pads.crusher.height / 2,
+          wreckColors,
+          count,
+        );
         triggerShake(renderer, unlockedBiome ? 10 : 6, unlockedBiome ? 0.32 : 0.2);
       },
-      () => {
+      (pad) => {
+        spawnUpgradeBurst(vfx, pad.x, pad.y, pad.accentColor);
         triggerShake(renderer, 3.5, 0.12);
       },
     );
@@ -155,6 +178,7 @@ function boot(): void {
         chained,
         zones,
         pads,
+        vfx,
         state,
         input.getJoystickVisual(),
         frameDt,
