@@ -17,6 +17,16 @@ import { portal } from './sdk/portal';
 
 const FIXED_DT = 1 / 60;
 const MAX_FRAME_DT = 0.1;
+const MAX_STEPS_PER_FRAME = 8;
+
+let frameErrorCount = 0;
+function reportFrameError(err: unknown): void {
+  frameErrorCount += 1;
+  // Log the first error in full, then only every 600th to avoid flooding the console
+  if (frameErrorCount === 1 || frameErrorCount % 600 === 0) {
+    console.error(`[frame] error #${frameErrorCount}`, err);
+  }
+}
 
 function boot(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
@@ -110,26 +120,35 @@ function boot(): void {
   }
 
   function frame(now: number): void {
-    const frameDt = Math.min((now - lastTime) / 1000, MAX_FRAME_DT);
+    // Schedule the next frame first so a single exception can never stop the loop.
+    requestAnimationFrame(frame);
+
+    const frameDt = Math.min(Math.max(0, (now - lastTime) / 1000), MAX_FRAME_DT);
     lastTime = now;
     accumulator += frameDt;
 
-    while (accumulator >= FIXED_DT) {
-      step(FIXED_DT);
-      accumulator -= FIXED_DT;
-    }
+    try {
+      let steps = 0;
+      while (accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+        step(FIXED_DT);
+        accumulator -= FIXED_DT;
+        steps += 1;
+      }
+      if (steps >= MAX_STEPS_PER_FRAME) accumulator = 0; // drop backlog instead of spiralling
 
-    renderWorld(
-      renderer,
-      truck,
-      chained,
-      zones,
-      pads,
-      state,
-      input.getJoystickVisual(),
-      frameDt,
-    );
-    requestAnimationFrame(frame);
+      renderWorld(
+        renderer,
+        truck,
+        chained,
+        zones,
+        pads,
+        state,
+        input.getJoystickVisual(),
+        frameDt,
+      );
+    } catch (err) {
+      reportFrameError(err);
+    }
   }
 
   requestAnimationFrame(frame);

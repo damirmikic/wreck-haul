@@ -3,7 +3,8 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   base: './',
   build: {
-    target: 'es2022',
+    // Portal audience includes older iPads and school Chromebooks
+    target: ['es2020', 'safari14', 'chrome87', 'firefox78'],
     minify: 'esbuild',
     sourcemap: false,
     cssCodeSplit: false,
