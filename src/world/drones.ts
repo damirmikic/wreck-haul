@@ -71,6 +71,7 @@ export function updateDrones(
   state: GameState,
   dt: number,
   onDroneDeliver: (x: number, y: number, payout: number, color: string) => void,
+  blockedIds?: Set<number>,
 ): void {
   if (drones.length === 0) return;
 
@@ -136,7 +137,7 @@ export function updateDrones(
       let best: WreckVehicle | null = null;
       let bestDist = Infinity;
       for (const w of zones.wrecks) {
-        if (w.chained || claimedByDrone.has(w.id)) continue;
+        if (w.chained || claimedByDrone.has(w.id) || blockedIds?.has(w.id)) continue;
         const d = Math.hypot(w.x - drone.x, w.y - drone.y);
         if (d < bestDist) {
           bestDist = d;

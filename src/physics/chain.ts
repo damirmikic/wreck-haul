@@ -26,11 +26,12 @@ export function collectWrecks(
   truck: TruckState,
   wrecks: WreckVehicle[],
   magnetRadius: number,
-  maxChain: number
+  maxChain: number,
+  blockedIds?: Set<number>
 ): WreckVehicle[] {
   const chained = wrecks.filter((w) => w.chained);
   for (const wreck of wrecks) {
-    if (wreck.chained) continue;
+    if (wreck.chained || blockedIds?.has(wreck.id)) continue;
     if (chained.length >= maxChain) break;
     const dist = Math.hypot(wreck.x - truck.x, wreck.y - truck.y);
     if (dist <= magnetRadius + truck.radius) {

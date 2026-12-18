@@ -6,6 +6,7 @@ import type { TruckTier, UpgradeKey } from '../state';
 import type { CrusherZone, SpecialPad, UpgradePad } from './pads';
 import { PAD_COOLDOWN_SEC } from './pads';
 import type { HelperDrone } from './drones';
+import type { RivalBot } from './bots';
 import type { ScrapCrate } from './zones';
 
 // ---- Deterministic PRNG for procedural ground tiles -------------------------
@@ -1037,5 +1038,95 @@ export function drawDroneArt(
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 1.6;
   ctx.strokeRect(-13, -9, 26, 18);
+  ctx.restore();
+}
+
+// ---- Rival AI Hauler Bot Art -----------------------------------------------
+export function drawRivalBotArt(
+  ctx: CanvasRenderingContext2D,
+  bot: RivalBot,
+  carriedWrecks: WreckVehicle[],
+  timeSec: number,
+): void {
+  // Draw rival's tow chain connecting hitch -> carried wrecks
+  if (carriedWrecks.length > 0) {
+    ctx.save();
+    let px = bot.x - Math.cos(bot.angle) * 24;
+    let py = bot.y - Math.sin(bot.angle) * 24;
+    ctx.strokeStyle = bot.color;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([7, 4]);
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    for (const w of carriedWrecks) {
+      ctx.lineTo(w.x, w.y);
+      px = w.x;
+      py = w.y;
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  const len = bot.radius * 2.3;
+  const wid = bot.radius * 1.45;
+  const hl = len / 2;
+  const hw = wid / 2;
+
+  ctx.save();
+  ctx.translate(bot.x, bot.y);
+  ctx.rotate(bot.angle);
+
+  // Drop shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+  ctx.fillRect(-hl + 3, -hw + 5, len, wid);
+
+  // Tires
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(hl - 16, -hw - 3.5, 11, 5);
+  ctx.fillRect(hl - 16, hw - 1.5, 11, 5);
+  ctx.fillRect(-hl + 5, -hw - 3.5, 11, 5);
+  ctx.fillRect(-hl + 5, hw - 1.5, 11, 5);
+
+  // Matte dark flatbed + rival-colored cab
+  ctx.fillStyle = '#1f2937';
+  ctx.fillRect(-hl, -hw + 1, len * 0.52, wid - 2);
+  ctx.fillStyle = bot.color;
+  ctx.fillRect(-2, -hw, hl + 2, wid);
+
+  // Windshield
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(hl * 0.28, -hw + 4, hl * 0.4, wid - 8);
+
+  // Flashing red rival beacon
+  const flash = Math.sin(timeSec * 14 + bot.id * 2) > 0;
+  ctx.fillStyle = flash ? '#ef4444' : '#fef08a';
+  ctx.fillRect(hl * 0.02, -hw * 0.45, 5, wid * 0.45);
+
+  // Front steel bumper
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(hl - 1, -hw + 1, 4, wid - 2);
+
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(-hl, -hw, len, wid);
+  ctx.restore();
+
+  // Floating name badge & stunned indicator
+  ctx.save();
+  ctx.textAlign = 'center';
+  if (bot.stunSec > 0) {
+    ctx.fillStyle = '#fde047';
+    ctx.font = '900 11px system-ui';
+    ctx.fillText('★ STUNNED! ★', bot.x, bot.y - 30);
+  } else {
+    const label = `${bot.name} (${carriedWrecks.length}/${bot.maxCapacity})`;
+    ctx.font = '800 10px system-ui';
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.fillRect(bot.x - tw / 2 - 5, bot.y - 36, tw + 10, 15);
+    ctx.fillStyle = bot.color;
+    ctx.fillText(label, bot.x, bot.y - 25);
+  }
   ctx.restore();
 }

@@ -16,6 +16,7 @@ import type { WorldZones } from './zones';
 import { ZONE_HEIGHT, ZONE_WIDTH, ZONES } from './zones';
 import type { WorldPads } from './pads';
 import type { HelperDrone } from './drones';
+import type { RivalBot } from './bots';
 import {
   createBiomePatterns,
   drawBiomeLandmarks,
@@ -24,6 +25,7 @@ import {
   drawDroneArt,
   drawDronePadArt,
   drawMegaProjectPadArt,
+  drawRivalBotArt,
   drawTowChainArt,
   drawTruckArt,
   drawUpgradePadArt,
@@ -167,6 +169,7 @@ export function renderWorld(
   zones: WorldZones,
   pads: WorldPads,
   drones: HelperDrone[],
+  bots: RivalBot[],
   vfx: VfxState,
   state: GameState,
   joystick: JoystickVisual | null,
@@ -383,6 +386,14 @@ export function renderWorld(
         ? renderWrecks.find((w) => w.id === drone.carryingWreckId)
         : undefined;
     drawDroneArt(ctx, drone, carried, renderer.timeSec);
+  }
+
+  // Competing Rival AI Hauler Bots
+  for (const bot of bots) {
+    const botCarried = bot.chainedIds
+      .map((id) => renderWrecks.find((w) => w.id === id))
+      .filter((w): w is WreckVehicle => w !== undefined);
+    drawRivalBotArt(ctx, bot, botCarried, renderer.timeSec);
   }
 
   // Detailed multi-part player tow truck (evolves with TRUCK_TIERS + Prestige skin)

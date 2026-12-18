@@ -37,6 +37,7 @@ import {
 } from './world/zones';
 import { createPads, updatePads } from './world/pads';
 import { createDrones, syncDroneCount, updateDrones } from './world/drones';
+import { createRivalBots, getBotClaimedWreckIds, updateRivalBots } from './world/bots';
 import { createRenderer, renderWorld, triggerShake } from './world/renderer';
 import {
   createVfxState,
@@ -79,6 +80,7 @@ function boot(): void {
   let zones = createWorldZones(state.unlockedZones);
   const pads = createPads();
   const drones = createDrones(state.helperDrones);
+  let bots = createRivalBots(state.unlockedZones);
   const vfx = createVfxState();
   const renderer = createRenderer(canvas, truck.x, truck.y);
 
@@ -86,6 +88,7 @@ function boot(): void {
     performPrestige(state);
     zones = createWorldZones(state.unlockedZones);
     syncDroneCount(drones, 0);
+    bots = createRivalBots(state.unlockedZones);
     chained = [];
     truck.x = 600;
     truck.y = 600;
@@ -276,12 +279,14 @@ function boot(): void {
       Math.min(Math.min(state.unlockedZones, ZONES.length) - 1, Math.floor(truck.x / ZONE_WIDTH)),
     );
 
+    const botClaimedIds = getBotClaimedWreckIds(bots);
     const prevChainedCount = chained.length;
     chained = collectWrecks(
       truck,
       zones.wrecks,
       magnetRadius,
       getMaxTowCapacity(state),
+      botClaimedIds,
     );
     if (chained.length > prevChainedCount) {
       sound.playLock();
@@ -347,17 +352,64 @@ function boot(): void {
 
     updateVfx(vfx, truck.x, truck.y, truck.vx, truck.vy, truck.angle, tierInfo.current.bodyScale, dt);
 
-    updateDrones(drones, zones, pads, state, dt, (dx, dy, payout, wreckColor) => {
-      spawnCrushBurst(vfx, dx, dy, [wreckColor], 1);
-      pads.feedbacks.push({
-        x: dx,
-        y: dy - 28,
-        text: `+$${payout} (DRONE)`,
-        color: '#22d3ee',
-        life: 0.8,
-        maxLife: 0.8,
-      });
-    });
+    const droneClaimedIds = new Set<number>();
+    for (const d of drones) {
+      if (d.carryingWreckId !== null) droneClaimedIds.add(d.carryingWreckId);
+    }
+
+    updateDrones(
+      drones,
+      zones,
+      pads,
+      state,
+      dt,
+      (dx, dy, payout, wreckColor) => {
+        spawnCrushBurst(vfx, dx, dy, [wreckColor], 1);
+        pads.feedbacks.push({
+          x: dx,
+          y: dy - 28,
+          text: `+$${payout} (DRONE)`,
+          color: '#22d3ee',
+          life: 0.8,
+          maxLife: 0.8,
+        });
+      },
+      botClaimedIds,
+    );
+
+    updateRivalBots(
+      bots,
+      truck,
+      zones,
+      pads,
+      state,
+      droneClaimedIds,
+      dt,
+      (bot, cx, cy, count, colors) => {
+        spawnCrushBurst(vfx, cx, cy, colors, count);
+        pads.feedbacks.push({
+          x: cx,
+          y: cy - 32,
+          text: `${bot.name} CRUSHED ${count}!`,
+          color: bot.color,
+          life: 1.0,
+          maxLife: 1.0,
+        });
+      },
+      (bot, droppedCount) => {
+        sound.playCrash();
+        spawnCrushBurst(vfx, bot.x, bot.y, [bot.color], 2);
+        triggerShake(renderer, 6, 0.2);
+        pads.feedbacks.push({
+          x: bot.x,
+          y: bot.y - 34,
+          text: droppedCount > 0 ? `RAMMED ${bot.name}! STOLE ${droppedCount}!` : `RAMMED ${bot.name}!`,
+          color: '#fde047',
+          life: 1.25,
+          maxLife: 1.25,
+        });
+      },
+    );
 
     updatePads(
       pads,
@@ -439,6 +491,7 @@ function boot(): void {
         zones,
         pads,
         drones,
+        bots,
         vfx,
         state,
         input.getJoystickVisual(),
