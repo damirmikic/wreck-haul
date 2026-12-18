@@ -4,8 +4,8 @@ import { saveGameState } from '../state';
 export const MAX_HAZARD_LIVES = 3;
 
 export interface HazardUiHandle {
-  update(enabled: boolean, lives: number): void;
-  showWreckedModal(repairCost: number): void;
+  update(enabled: boolean, lives: number, maxLives: number): void;
+  showWreckedModal(repairCost: number, maxLives: number): void;
   hideWreckedModal(): void;
   isModalOpen(): boolean;
 }
@@ -121,8 +121,8 @@ export function initHazardUi(
   });
 
   return {
-    update(enabled: boolean, lives: number) {
-      const key = `${enabled ? 1 : 0}|${lives}`;
+    update(enabled: boolean, lives: number, maxLives: number) {
+      const key = `${enabled ? 1 : 0}|${lives}|${maxLives}`;
       if (key === lastKey) return;
       lastKey = key;
 
@@ -132,7 +132,7 @@ export function initHazardUi(
         btn.style.color = '#fca5a5';
         livesEl.style.display = 'block';
         const full = '❤️'.repeat(Math.max(0, lives));
-        const empty = '🖤'.repeat(Math.max(0, MAX_HAZARD_LIVES - lives));
+        const empty = '🖤'.repeat(Math.max(0, maxLives - lives));
         livesEl.textContent = `${full}${empty}`;
       } else {
         btn.textContent = '🛡 CHAIN SAFE';
@@ -142,20 +142,20 @@ export function initHazardUi(
       }
     },
 
-    showWreckedModal(repairCost: number) {
+    showWreckedModal(repairCost: number, maxLives: number) {
       modalOpen = true;
       card.innerHTML = `
         <div style="font-size:34px;margin-bottom:4px;">💥</div>
         <div style="font-size:19px;font-weight:900;color:#f87171;">RIG WRECKED!</div>
         <div style="font-size:12px;color:#94a3b8;margin:6px 0 14px;">
-          You slammed into your own tow chain and lost all 3 lives.
+          You slammed into your own tow chain and lost all ${maxLives} lives.
         </div>
         <div style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);border-radius:10px;padding:10px;margin-bottom:16px;font-size:12px;">
           Repair Fee: <strong style="color:#ffd166;">-$${repairCost.toLocaleString()}</strong> (15% cash)<br/>
-          <span style="color:#94a3b8;font-size:10px;">All upgrades, zones, drones &amp; prestige are safe.</span>
+          <span style="color:#94a3b8;font-size:10px;">All upgrades, addons, zones, drones &amp; prestige are safe.</span>
         </div>
         <div style="display:flex;flex-direction:column;gap:8px;">
-          <button type="button" data-action="respawn" style="background:#ef4444;color:#fff;border:none;border-radius:10px;padding:11px;font-weight:900;font-size:13px;cursor:pointer;">🔧 REPAIR &amp; RESPAWN (3 ❤️)</button>
+          <button type="button" data-action="respawn" style="background:#ef4444;color:#fff;border:none;border-radius:10px;padding:11px;font-weight:900;font-size:13px;cursor:pointer;">🔧 REPAIR &amp; RESPAWN (${maxLives} ❤️)</button>
           <button type="button" data-action="safe" style="background:rgba(148,163,184,0.16);color:#e2e8f0;border:1px solid rgba(148,163,184,0.3);border-radius:10px;padding:9px;font-weight:700;font-size:12px;cursor:pointer;">Switch to 🛡 Chain Safe Mode</button>
         </div>
       `;

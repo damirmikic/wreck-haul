@@ -9,10 +9,13 @@ import {
 import { InputController } from './input';
 import {
   getMagnetRadius,
+  getMaxHazardLives,
   getMaxTowCapacity,
+  getPlayerStunDuration,
   getTruckAccel,
   getTruckMaxSpeed,
   getTruckTierInfo,
+  getWinchDragMultiplier,
   loadGameState,
   performPrestige,
   recordHaulSize,
@@ -49,7 +52,8 @@ import {
   updateVfx,
 } from './world/vfx';
 import { initDailyChecklist, syncDailyChecklist } from './ui/daily';
-import { initHazardUi, MAX_HAZARD_LIVES } from './ui/hazard';
+import { initAddonsShop } from './ui/addons';
+import { initHazardUi } from './ui/hazard';
 import { initVictoryModal } from './ui/victory';
 import { initMuteButton, initNitroButton, sound } from './audio/sfx';
 import { portal } from './sdk/portal';
@@ -114,7 +118,7 @@ function boot(): void {
 
   initDailyChecklist(hudRoot);
   initMuteButton(hudRoot);
-  let hazardLives = MAX_HAZARD_LIVES;
+  let hazardLives = getMaxHazardLives(state);
   let crashInvulnSec = 0;
   let playerStunSec = 0;
 
@@ -122,9 +126,10 @@ function boot(): void {
     hudRoot,
     state,
     (enabled) => {
-      hazardLives = MAX_HAZARD_LIVES;
+      const maxL = getMaxHazardLives(state);
+      hazardLives = maxL;
       crashInvulnSec = 0.8;
-      hazardUi.update(enabled, hazardLives);
+      hazardUi.update(enabled, hazardLives, maxL);
       pads.feedbacks.push({
         x: truck.x,
         y: truck.y - 42,
@@ -135,7 +140,8 @@ function boot(): void {
       });
     },
     () => {
-      hazardLives = MAX_HAZARD_LIVES;
+      const maxL = getMaxHazardLives(state);
+      hazardLives = maxL;
       crashInvulnSec = 1.6;
       truck.x = 600;
       truck.y = 600;
@@ -143,10 +149,28 @@ function boot(): void {
       truck.prevY = 600;
       truck.vx = 0;
       truck.vy = 0;
-      hazardUi.update(state.chainHazardMode, hazardLives);
+      hazardUi.update(state.chainHazardMode, hazardLives, maxL);
     },
   );
-  hazardUi.update(state.chainHazardMode, hazardLives);
+  hazardUi.update(state.chainHazardMode, hazardLives, getMaxHazardLives(state));
+
+  const addonsShop = initAddonsShop(hudRoot, state, (key, newLevel) => {
+    if (key === 'armor') {
+      hazardLives = Math.min(getMaxHazardLives(state), hazardLives + 1);
+      hazardUi.update(state.chainHazardMode, hazardLives, getMaxHazardLives(state));
+    }
+    spawnUpgradeBurst(vfx, truck.x, truck.y, '#fde047');
+    triggerShake(renderer, 4.5, 0.16);
+    pads.feedbacks.push({
+      x: truck.x,
+      y: truck.y - 44,
+      text: `INSTALLED ${key.toUpperCase()} LV.${newLevel}!`,
+      color: '#fde047',
+      life: 1.35,
+      maxLife: 1.35,
+    });
+  });
+  addonsShop.updateButton(state);
 
   const nitroBtn = initNitroButton(hudRoot, (active) => {
     input.setTouchBoost(active);
@@ -222,8 +246,12 @@ function boot(): void {
     const isMoving = Math.hypot(move.x, move.y) > 0.1;
     const wantsBoost = playerStunSec <= 0 && input.isBoostPressed() && isMoving && nitroCharge > 0.02;
 
+    const turboLvl = state.addons.turbo;
+    const nitroDrain = NITRO_DRAIN_PER_SEC * Math.max(0.45, 1 - turboLvl * 0.15);
+    const nitroRefill = NITRO_PASSIVE_REFILL_PER_SEC * (1 + turboLvl * 0.35);
+
     if (wantsBoost) {
-      nitroCharge = Math.max(0, nitroCharge - NITRO_DRAIN_PER_SEC * dt);
+      nitroCharge = Math.max(0, nitroCharge - nitroDrain * dt);
       if (!wasBoosting) {
         sound.playNitroPulse();
       }
@@ -233,14 +261,14 @@ function boot(): void {
         spawnNitroFlame(vfx, truck.x, truck.y, truck.angle, tierInfo.current.bodyScale);
       }
     } else {
-      nitroCharge = Math.min(1, nitroCharge + NITRO_PASSIVE_REFILL_PER_SEC * dt);
+      nitroCharge = Math.min(1, nitroCharge + nitroRefill * dt);
     }
     wasBoosting = wantsBoost;
     nitroBtn.update(nitroCharge, wantsBoost);
 
     const onHighway = isOnHighwayBoost(truck.x, truck.y, state.unlockedZones);
     const speedBoostMult = (wantsBoost ? NITRO_SPEED_MULT : 1) * (onHighway ? HIGHWAY_SPEED_MULT : 1);
-    const dragReduction = wantsBoost ? NITRO_DRAG_REDUCTION : 1;
+    const dragReduction = (wantsBoost ? NITRO_DRAG_REDUCTION : 1) * getWinchDragMultiplier(state);
 
     const towedWeight = chained.reduce((sum, w) => sum + w.weight, 0);
 
@@ -322,14 +350,14 @@ function boot(): void {
       sound.playCrash();
       spawnCrushBurst(vfx, truck.x, truck.y, wreckColors, 2);
       triggerShake(renderer, 9, 0.3);
-      hazardUi.update(state.chainHazardMode, hazardLives);
+      hazardUi.update(state.chainHazardMode, hazardLives, getMaxHazardLives(state));
 
       if (hazardLives <= 0) {
         const repairFee = Math.round(state.cash * 0.15);
         state.cash = Math.max(0, state.cash - repairFee);
         saveGameState(state);
         input.reset();
-        hazardUi.showWreckedModal(repairFee);
+        hazardUi.showWreckedModal(repairFee, getMaxHazardLives(state));
       } else {
         pads.feedbacks.push({
           x: truck.x,
@@ -418,11 +446,12 @@ function boot(): void {
         });
       },
       (bot) => {
-        playerStunSec = 1.4;
-        crashInvulnSec = 2.4;
-        // Drop up to 2 tail wrecks from player's chain on rival ram
+        playerStunSec = getPlayerStunDuration(state);
+        crashInvulnSec = playerStunSec + 1.1;
+        // Heavy-Duty Winch protects towed chain when stunned (Lv0: drop 2, Lv1-2: drop 1, Lv3: drop 0!)
+        const maxDrop = state.addons.winch >= 3 ? 0 : state.addons.winch >= 1 ? 1 : 2;
         let dropped = 0;
-        while (chained.length > 0 && dropped < 2) {
+        while (chained.length > 0 && dropped < maxDrop) {
           const tail = chained.pop()!;
           tail.chained = false;
           tail.x += (Math.random() - 0.5) * 44;
@@ -497,13 +526,14 @@ function boot(): void {
     );
 
     syncDailyChecklist(state);
+    addonsShop.updateButton(state);
   }
 
   function frame(now: number): void {
     // Schedule the next frame first so a single exception can never stop the loop.
     requestAnimationFrame(frame);
 
-    if (paused || hazardUi.isModalOpen()) {
+    if (paused || hazardUi.isModalOpen() || addonsShop.isOpen()) {
       lastTime = now;
       return;
     }

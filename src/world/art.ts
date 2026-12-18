@@ -2,7 +2,7 @@ import { MAX_HELPER_DRONES, MEGA_PROJECT_STAGES } from '../config';
 import type { TruckState } from '../physics/truck';
 import { getHitchPoint } from '../physics/truck';
 import type { WreckVehicle } from '../physics/chain';
-import type { TruckTier, UpgradeKey } from '../state';
+import type { AddonLevels, TruckTier, UpgradeKey } from '../state';
 import type { CrusherZone, SpecialPad, UpgradePad } from './pads';
 import { PAD_COOLDOWN_SEC } from './pads';
 import type { HelperDrone } from './drones';
@@ -701,6 +701,7 @@ export function drawTruckArt(
   timeSec: number,
   invulnSec = 0,
   stunSec = 0,
+  addons?: AddonLevels,
 ): void {
   const scale = tier.bodyScale;
   const len = truck.radius * 2.35 * scale;
@@ -795,9 +796,44 @@ export function drawTruckArt(
   ctx.fillStyle = flash ? '#38bdf8' : '#fde047';
   ctx.fillRect(hl * 0.04, hw * 0.04, 5, wid * 0.24);
 
-  // Heavy front chrome bullbar / ram plow (beefier at higher tiers)
-  ctx.fillStyle = tierIndex >= 1 ? '#e2e8f0' : '#94a3b8';
-  ctx.fillRect(hl - 1, -hw + 1, 4 + tierIndex * 1.5, wid - 2);
+  // Heavy front chrome bullbar / ram plow (upgraded to spiked V-plow with Bullbar addon)
+  const bullbarLvl = addons?.bullbar ?? 0;
+  if (bullbarLvl > 0) {
+    ctx.fillStyle = bullbarLvl >= 3 ? '#facc15' : '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(hl - 1, -hw - 3);
+    ctx.lineTo(hl + 8 + bullbarLvl * 3.5, 0);
+    ctx.lineTo(hl - 1, hw + 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = tierIndex >= 1 ? '#e2e8f0' : '#94a3b8';
+    ctx.fillRect(hl - 1, -hw + 1, 4 + tierIndex * 1.5, wid - 2);
+  }
+
+  // Bolt-on Steel Armor side skirts (Armor addon)
+  const armorLvl = addons?.armor ?? 0;
+  if (armorLvl > 0) {
+    ctx.fillStyle = armorLvl >= 3 ? '#38bdf8' : '#94a3b8';
+    ctx.fillRect(-hl + 3, -hw - 2.5, len - 6, 3.2);
+    ctx.fillRect(-hl + 3, hw - 0.7, len - 6, 3.2);
+  }
+
+  // Bolt-on Heavy-Duty Winch reinforcement on flatbed (Winch addon)
+  if ((addons?.winch ?? 0) > 0) {
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(-hl + 6, -hw * 0.42, 8, wid * 0.42);
+  }
+
+  // Bolt-on Supercharger Nitro canisters on flatbed (Turbo addon)
+  if ((addons?.turbo ?? 0) > 0) {
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillRect(-hl + 14, -hw + 3, 10, 4.5);
+    ctx.fillRect(-hl + 14, hw - 7.5, 10, 4.5);
+  }
 
   // Headlight bulbs
   ctx.fillStyle = '#fef08a';

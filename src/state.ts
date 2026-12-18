@@ -1,5 +1,6 @@
 import { portal } from './sdk/portal';
 import {
+  ADDON_DEFS,
   CHAIN_BASE_CAPACITY,
   CHAIN_MAX_CAPACITY,
   CRUSHER_MULT_PER_LEVEL,
@@ -8,6 +9,7 @@ import {
   MAGNET_BASE_RADIUS,
   MAGNET_GROWTH_RATE,
   MAGNET_MAX_BONUS_RADIUS,
+  MAX_ADDON_LEVEL,
   MAX_HELPER_DRONES,
   MEGA_PROJECT_STAGES,
   PRESTIGE_CASH_BONUS_PER_STAR,
@@ -24,6 +26,14 @@ import {
 } from './config';
 
 export type UpgradeKey = 'engine' | 'magnet' | 'chain' | 'crusher';
+export type AddonKey = keyof typeof ADDON_DEFS;
+
+export interface AddonLevels {
+  armor: number;
+  bullbar: number;
+  winch: number;
+  turbo: number;
+}
 
 export interface UpgradeLevels {
   engine: number;
@@ -106,10 +116,12 @@ export interface GameState {
   prestigeLevel: number; // 0, 1, 2... (+50% permanent cash per star)
   megaProjectStage: number; // 0..MEGA_PROJECT_STAGES.length
   helperDrones: number; // 0..MAX_HELPER_DRONES
-  chainHazardMode: boolean; // Optional self-chain crash / 3-lives mode (+25% cash)
+  chainHazardMode: boolean; // Optional self-chain crash / lives mode (+25% cash)
+  addons: AddonLevels; // Durability & Strength bolt-on addons (0..3)
 }
 
 const UPGRADE_KEYS: UpgradeKey[] = ['engine', 'magnet', 'chain', 'crusher'];
+const ADDON_KEYS: AddonKey[] = ['armor', 'bullbar', 'winch', 'turbo'];
 
 export function getLocalDateKey(now = new Date()): string {
   const year = now.getFullYear();
@@ -147,6 +159,12 @@ export function createGameState(): GameState {
     megaProjectStage: 0,
     helperDrones: 0,
     chainHazardMode: false,
+    addons: {
+      armor: 0,
+      bullbar: 0,
+      winch: 0,
+      turbo: 0,
+    },
   };
 }
 
@@ -270,7 +288,54 @@ export function performPrestige(state: GameState): void {
     chain: 1,
     crusher: 1,
   };
+  state.addons = {
+    armor: 0,
+    bullbar: 0,
+    winch: 0,
+    turbo: 0,
+  };
   saveGameState(state);
+}
+
+export function getAddonCost(key: AddonKey, level: number): number | null {
+  if (level >= MAX_ADDON_LEVEL) return null;
+  return ADDON_DEFS[key].costs[level] ?? null;
+}
+
+export function tryBuyAddon(
+  state: GameState,
+  key: AddonKey,
+): { purchased: boolean; newLevel: number } {
+  const lvl = state.addons[key];
+  const cost = getAddonCost(key, lvl);
+  if (cost === null || state.cash < cost) {
+    return { purchased: false, newLevel: lvl };
+  }
+  state.cash -= cost;
+  state.addons[key] = lvl + 1;
+  saveGameState(state);
+  return { purchased: true, newLevel: state.addons[key] };
+}
+
+export function getMaxHazardLives(state: GameState): number {
+  return 3 + state.addons.armor;
+}
+
+export function getRamPowerMultiplier(state: GameState, boosting: boolean): number {
+  const bullbarMult = 1 + state.addons.bullbar * 0.3;
+  return bullbarMult * (boosting ? 1.55 : 1.0);
+}
+
+export function getWinchDragMultiplier(state: GameState): number {
+  return Math.max(0.4, 1 - state.addons.winch * 0.18);
+}
+
+export function getPlayerStunDuration(state: GameState): number {
+  return Math.max(0.45, 1.4 * (1 - state.addons.armor * 0.22));
+}
+
+export function getRivalStunDuration(state: GameState): number {
+  return 2.0 + state.addons.bullbar * 0.6;
 }
 
 export function getNextDroneCost(state: GameState): number | null {
@@ -396,6 +461,13 @@ function sanitize(save: RawSave): GameState {
     upgrades[key] = int(rawUpgrades[key], 1, 1, UPGRADE_ABSOLUTE_MAX_LEVEL);
   }
 
+  const rawAddons =
+    save.addons && typeof save.addons === 'object' ? (save.addons as RawSave) : {};
+  const addons = { ...defaults.addons };
+  for (const key of ADDON_KEYS) {
+    addons[key] = int(rawAddons[key], 0, 0, MAX_ADDON_LEVEL);
+  }
+
   const today = getLocalDateKey();
   const rawDaily = save.daily && typeof save.daily === 'object' ? (save.daily as RawSave) : null;
   const rawClaimed = Array.isArray(rawDaily?.claimedIds)
@@ -427,6 +499,7 @@ function sanitize(save: RawSave): GameState {
     megaProjectStage: int(save.megaProjectStage, 0, 0, MEGA_PROJECT_STAGES.length),
     helperDrones: int(save.helperDrones, 0, 0, MAX_HELPER_DRONES),
     chainHazardMode: save.chainHazardMode === true,
+    addons,
   };
 }
 

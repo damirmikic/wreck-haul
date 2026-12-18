@@ -411,6 +411,7 @@ export function renderWorld(
     renderer.timeSec,
     invulnSec,
     playerStunSec,
+    state.addons,
   );
 
   // Dedicated golden wayfinder arrow for any active untowed Golden Wreck

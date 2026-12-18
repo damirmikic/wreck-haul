@@ -2,6 +2,7 @@ import { ZONE_HEIGHT, ZONE_WIDTH } from '../config';
 import type { TruckState } from '../physics/truck';
 import type { WreckVehicle } from '../physics/chain';
 import type { GameState } from '../state';
+import { getRamPowerMultiplier, getRivalStunDuration } from '../state';
 import type { WorldPads } from './pads';
 import type { WorldZones } from './zones';
 import { queueZoneRespawn } from './zones';
@@ -127,12 +128,12 @@ export function updateRivalBots(
       continue;
     }
 
-    // Two-way Ram Collision: faster / Nitro-boosting truck wins and stuns the other!
+    // Two-way Ram Collision: faster / Nitro + Spiked Bullbar truck wins and stuns the other!
     const distToPlayer = Math.hypot(truck.x - bot.x, truck.y - bot.y);
     if (distToPlayer < truck.radius + bot.radius + 4) {
       const playerSpeed = Math.hypot(truck.vx, truck.vy);
       const botSpeed = Math.hypot(bot.vx, bot.vy);
-      const playerPower = playerSpeed * (playerBoosting ? 1.55 : 1.0);
+      const playerPower = playerSpeed * getRamPowerMultiplier(state, playerBoosting);
 
       if (playerPower >= botSpeed && playerSpeed > 95) {
         const dropped = bot.chainedIds.length;
@@ -146,7 +147,7 @@ export function updateRivalBots(
           }
         }
         bot.chainedIds = [];
-        bot.stunSec = 2.0;
+        bot.stunSec = getRivalStunDuration(state);
         const pushAngle = Math.atan2(bot.y - truck.y, bot.x - truck.x);
         bot.vx = Math.cos(pushAngle) * 240;
         bot.vy = Math.sin(pushAngle) * 240;

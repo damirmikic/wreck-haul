@@ -96,3 +96,37 @@ export const PRESTIGE_CASH_BONUS_PER_STAR = 0.5; // +50% permanent cash per pres
 
 export const MAX_HELPER_DRONES = 3;
 export const DRONE_COSTS = [8_000, 32_000, 95_000] as const;
+
+// ---- Hauler Addons (Durability & Strength) ---------------------------------
+export const MAX_ADDON_LEVEL = 3;
+
+export const ADDON_DEFS = {
+  armor: {
+    name: 'Steel Armor Plating',
+    category: 'DURABILITY',
+    icon: '🛡',
+    desc: '+1 Max Life & -22% stun time per level',
+    costs: [2_500, 9_000, 28_000],
+  },
+  bullbar: {
+    name: 'Spiked Ram Plow',
+    category: 'STRENGTH',
+    icon: '🐂',
+    desc: '+30% ram power & +0.6s rival stun per level',
+    costs: [3_000, 11_000, 32_000],
+  },
+  winch: {
+    name: 'Heavy-Duty Winch',
+    category: 'STRENGTH',
+    icon: '⚙️',
+    desc: '-18% tow drag & protects chain when stunned',
+    costs: [3_500, 13_000, 38_000],
+  },
+  turbo: {
+    name: 'Supercharger Tank',
+    category: 'STRENGTH',
+    icon: '🔋',
+    desc: '-15% Nitro drain & +35% Nitro refill per level',
+    costs: [4_000, 15_000, 45_000],
+  },
+} as const;
