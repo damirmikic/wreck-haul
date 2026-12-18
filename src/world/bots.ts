@@ -100,9 +100,12 @@ export function updateRivalBots(
   pads: WorldPads,
   state: GameState,
   droneClaimedIds: Set<number>,
+  playerBoosting: boolean,
+  playerInvulnSec: number,
   dt: number,
   onBotCrush: (bot: RivalBot, x: number, y: number, count: number, colors: string[]) => void,
   onBotStunned: (bot: RivalBot, droppedCount: number) => void,
+  onPlayerStunned: (bot: RivalBot) => void,
 ): void {
   syncRivalBotCount(bots, state.unlockedZones);
   const worldW = state.unlockedZones * ZONE_WIDTH;
@@ -124,11 +127,14 @@ export function updateRivalBots(
       continue;
     }
 
-    // Check if player rammed this rival bot -> stun & drop all its towed wrecks!
+    // Two-way Ram Collision: faster / Nitro-boosting truck wins and stuns the other!
     const distToPlayer = Math.hypot(truck.x - bot.x, truck.y - bot.y);
     if (distToPlayer < truck.radius + bot.radius + 4) {
       const playerSpeed = Math.hypot(truck.vx, truck.vy);
-      if (playerSpeed > 95) {
+      const botSpeed = Math.hypot(bot.vx, bot.vy);
+      const playerPower = playerSpeed * (playerBoosting ? 1.55 : 1.0);
+
+      if (playerPower >= botSpeed && playerSpeed > 95) {
         const dropped = bot.chainedIds.length;
         // Scatter dropped wrecks slightly so player can magnet-steal them immediately
         for (const id of bot.chainedIds) {
@@ -145,6 +151,15 @@ export function updateRivalBots(
         bot.vx = Math.cos(pushAngle) * 240;
         bot.vy = Math.sin(pushAngle) * 240;
         onBotStunned(bot, dropped);
+        continue;
+      } else if (playerInvulnSec <= 0 && botSpeed > 85) {
+        // Rival bot rams and stuns the player!
+        const knockAngle = Math.atan2(truck.y - bot.y, truck.x - bot.x);
+        truck.vx = Math.cos(knockAngle) * 240;
+        truck.vy = Math.sin(knockAngle) * 240;
+        bot.vx = -Math.cos(knockAngle) * 90;
+        bot.vy = -Math.sin(knockAngle) * 90;
+        onPlayerStunned(bot);
         continue;
       }
     }

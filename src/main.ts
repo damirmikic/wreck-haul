@@ -116,6 +116,7 @@ function boot(): void {
   initMuteButton(hudRoot);
   let hazardLives = MAX_HAZARD_LIVES;
   let crashInvulnSec = 0;
+  let playerStunSec = 0;
 
   const hazardUi = initHazardUi(
     hudRoot,
@@ -212,9 +213,14 @@ function boot(): void {
       height: ZONE_HEIGHT,
     };
 
-    const move = input.getMoveVector();
+    if (playerStunSec > 0) {
+      playerStunSec = Math.max(0, playerStunSec - dt);
+    }
+
+    const rawMove = input.getMoveVector();
+    const move = playerStunSec > 0 ? { x: 0, y: 0 } : rawMove;
     const isMoving = Math.hypot(move.x, move.y) > 0.1;
-    const wantsBoost = input.isBoostPressed() && isMoving && nitroCharge > 0.02;
+    const wantsBoost = playerStunSec <= 0 && input.isBoostPressed() && isMoving && nitroCharge > 0.02;
 
     if (wantsBoost) {
       nitroCharge = Math.max(0, nitroCharge - NITRO_DRAIN_PER_SEC * dt);
@@ -384,6 +390,8 @@ function boot(): void {
       pads,
       state,
       droneClaimedIds,
+      wantsBoost,
+      crashInvulnSec,
       dt,
       (bot, cx, cy, count, colors) => {
         spawnCrushBurst(vfx, cx, cy, colors, count);
@@ -407,6 +415,35 @@ function boot(): void {
           color: '#fde047',
           life: 1.25,
           maxLife: 1.25,
+        });
+      },
+      (bot) => {
+        playerStunSec = 1.4;
+        crashInvulnSec = 2.4;
+        // Drop up to 2 tail wrecks from player's chain on rival ram
+        let dropped = 0;
+        while (chained.length > 0 && dropped < 2) {
+          const tail = chained.pop()!;
+          tail.chained = false;
+          tail.x += (Math.random() - 0.5) * 44;
+          tail.y += (Math.random() - 0.5) * 44;
+          tail.prevX = tail.x;
+          tail.prevY = tail.y;
+          dropped += 1;
+        }
+        sound.playCrash();
+        spawnCrushBurst(vfx, truck.x, truck.y, [bot.color, '#f87171'], 2);
+        triggerShake(renderer, 7.5, 0.26);
+        pads.feedbacks.push({
+          x: truck.x,
+          y: truck.y - 42,
+          text:
+            dropped > 0
+              ? `STUNNED BY ${bot.name}! LOST ${dropped}!`
+              : `STUNNED BY ${bot.name}!`,
+          color: '#f87171',
+          life: 1.4,
+          maxLife: 1.4,
         });
       },
     );
@@ -498,6 +535,7 @@ function boot(): void {
         frameDt,
         accumulator / FIXED_DT,
         crashInvulnSec,
+        playerStunSec,
       );
     } catch (err) {
       reportFrameError(err);

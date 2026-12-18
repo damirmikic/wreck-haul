@@ -176,6 +176,7 @@ export function renderWorld(
   dt: number,
   alpha = 1,
   invulnSec = 0,
+  playerStunSec = 0,
 ): void {
   const { ctx } = renderer;
   const w = window.innerWidth;
@@ -402,7 +403,15 @@ export function renderWorld(
     ...tier.current,
     color: getPrestigeSkinColor(state.prestigeLevel, tier.current.color),
   };
-  drawTruckArt(ctx, renderTruck, skinnedTier, tier.tierIndex, renderer.timeSec, invulnSec);
+  drawTruckArt(
+    ctx,
+    renderTruck,
+    skinnedTier,
+    tier.tierIndex,
+    renderer.timeSec,
+    invulnSec,
+    playerStunSec,
+  );
 
   // Dedicated golden wayfinder arrow for any active untowed Golden Wreck
   const goldenTarget = zones.wrecks.find((wr) => wr.golden && !wr.chained);

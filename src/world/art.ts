@@ -700,6 +700,7 @@ export function drawTruckArt(
   tierIndex: number,
   timeSec: number,
   invulnSec = 0,
+  stunSec = 0,
 ): void {
   const scale = tier.bodyScale;
   const len = truck.radius * 2.35 * scale;
@@ -809,6 +810,25 @@ export function drawTruckArt(
   ctx.strokeRect(-hl, -hw, len, wid);
 
   ctx.restore();
+
+  // Spinning dizzy stars + label when player hauler is stunned by a rival
+  if (stunSec > 0) {
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const a = timeSec * 7 + (i * Math.PI * 2) / 3;
+      const sx = truck.x + Math.cos(a) * 22;
+      const sy = truck.y - 26 + Math.sin(a) * 7;
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f87171';
+    ctx.font = '900 11px system-ui';
+    ctx.fillText('★ STUNNED! ★', truck.x, truck.y - 38);
+    ctx.restore();
+  }
 }
 
 // ---- Mega-Project (Scrap Rocket / Prestige Pad) ----------------------------
