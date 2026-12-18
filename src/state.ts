@@ -106,6 +106,7 @@ export interface GameState {
   prestigeLevel: number; // 0, 1, 2... (+50% permanent cash per star)
   megaProjectStage: number; // 0..MEGA_PROJECT_STAGES.length
   helperDrones: number; // 0..MAX_HELPER_DRONES
+  chainHazardMode: boolean; // Optional self-chain crash / 3-lives mode (+25% cash)
 }
 
 const UPGRADE_KEYS: UpgradeKey[] = ['engine', 'magnet', 'chain', 'crusher'];
@@ -145,6 +146,7 @@ export function createGameState(): GameState {
     prestigeLevel: 0,
     megaProjectStage: 0,
     helperDrones: 0,
+    chainHazardMode: false,
   };
 }
 
@@ -210,7 +212,8 @@ export function getMaxTowCapacity(state: GameState): number {
 
 export function getCrusherMultiplier(state: GameState): number {
   const prestigeMult = 1 + state.prestigeLevel * PRESTIGE_CASH_BONUS_PER_STAR;
-  return (1 + (state.upgrades.crusher - 1) * CRUSHER_MULT_PER_LEVEL) * prestigeMult;
+  const hazardMult = state.chainHazardMode ? 1.25 : 1;
+  return (1 + (state.upgrades.crusher - 1) * CRUSHER_MULT_PER_LEVEL) * prestigeMult * hazardMult;
 }
 
 export function getPrestigeMultiplier(state: GameState): number {
@@ -423,6 +426,7 @@ function sanitize(save: RawSave): GameState {
     prestigeLevel: int(save.prestigeLevel, 0, 0, 99),
     megaProjectStage: int(save.megaProjectStage, 0, 0, MEGA_PROJECT_STAGES.length),
     helperDrones: int(save.helperDrones, 0, 0, MAX_HELPER_DRONES),
+    chainHazardMode: save.chainHazardMode === true,
   };
 }
 

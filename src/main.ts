@@ -19,7 +19,13 @@ import {
   saveGameState,
 } from './state';
 import { createTruck, stepTruck } from './physics/truck';
-import { collectWrecks, stepChain, type WreckVehicle } from './physics/chain';
+import {
+  checkSelfChainCollision,
+  collectWrecks,
+  scatterChainedWrecks,
+  stepChain,
+  type WreckVehicle,
+} from './physics/chain';
 import {
   checkCrateSmashes,
   createWorldZones,
@@ -42,6 +48,7 @@ import {
   updateVfx,
 } from './world/vfx';
 import { initDailyChecklist, syncDailyChecklist } from './ui/daily';
+import { initHazardUi, MAX_HAZARD_LIVES } from './ui/hazard';
 import { initVictoryModal } from './ui/victory';
 import { initMuteButton, initNitroButton, sound } from './audio/sfx';
 import { portal } from './sdk/portal';
@@ -104,6 +111,39 @@ function boot(): void {
 
   initDailyChecklist(hudRoot);
   initMuteButton(hudRoot);
+  let hazardLives = MAX_HAZARD_LIVES;
+  let crashInvulnSec = 0;
+
+  const hazardUi = initHazardUi(
+    hudRoot,
+    state,
+    (enabled) => {
+      hazardLives = MAX_HAZARD_LIVES;
+      crashInvulnSec = 0.8;
+      hazardUi.update(enabled, hazardLives);
+      pads.feedbacks.push({
+        x: truck.x,
+        y: truck.y - 42,
+        text: enabled ? '💀 CHAIN CRASH ON (+25% CASH)' : '🛡 CHAIN SAFE MODE',
+        color: enabled ? '#f87171' : '#94a3b8',
+        life: 1.4,
+        maxLife: 1.4,
+      });
+    },
+    () => {
+      hazardLives = MAX_HAZARD_LIVES;
+      crashInvulnSec = 1.6;
+      truck.x = 600;
+      truck.y = 600;
+      truck.prevX = 600;
+      truck.prevY = 600;
+      truck.vx = 0;
+      truck.vy = 0;
+      hazardUi.update(state.chainHazardMode, hazardLives);
+    },
+  );
+  hazardUi.update(state.chainHazardMode, hazardLives);
+
   const nitroBtn = initNitroButton(hudRoot, (active) => {
     input.setTouchBoost(active);
   });
@@ -252,6 +292,45 @@ function boot(): void {
     recordHaulSize(state, chained.length);
     stepChain(truck, chained, dt, simTime);
 
+    // Optional Chain Crash / Self-Collision Hazard Mode
+    if (crashInvulnSec > 0) {
+      crashInvulnSec = Math.max(0, crashInvulnSec - dt);
+    }
+    if (
+      state.chainHazardMode &&
+      crashInvulnSec <= 0 &&
+      !hazardUi.isModalOpen() &&
+      checkSelfChainCollision(truck, chained)
+    ) {
+      hazardLives = Math.max(0, hazardLives - 1);
+      crashInvulnSec = 1.6;
+      const wreckColors = chained.map((w) => w.color);
+      scatterChainedWrecks(truck, chained);
+      truck.vx *= -0.35;
+      truck.vy *= -0.35;
+      sound.playCrash();
+      spawnCrushBurst(vfx, truck.x, truck.y, wreckColors, 2);
+      triggerShake(renderer, 9, 0.3);
+      hazardUi.update(state.chainHazardMode, hazardLives);
+
+      if (hazardLives <= 0) {
+        const repairFee = Math.round(state.cash * 0.15);
+        state.cash = Math.max(0, state.cash - repairFee);
+        saveGameState(state);
+        input.reset();
+        hazardUi.showWreckedModal(repairFee);
+      } else {
+        pads.feedbacks.push({
+          x: truck.x,
+          y: truck.y - 36,
+          text: `CHAIN CRASH! -1 ❤️ (${hazardLives} LEFT)`,
+          color: '#f87171',
+          life: 1.35,
+          maxLife: 1.35,
+        });
+      }
+    }
+
     checkCrateSmashes(zones, truck, chained, state, (crate, payout) => {
       spawnCrateSmash(vfx, crate.x, crate.y, crate.color);
       sound.playCrateSmash();
@@ -335,7 +414,7 @@ function boot(): void {
     // Schedule the next frame first so a single exception can never stop the loop.
     requestAnimationFrame(frame);
 
-    if (paused) {
+    if (paused || hazardUi.isModalOpen()) {
       lastTime = now;
       return;
     }
@@ -365,6 +444,7 @@ function boot(): void {
         input.getJoystickVisual(),
         frameDt,
         accumulator / FIXED_DT,
+        crashInvulnSec,
       );
     } catch (err) {
       reportFrameError(err);

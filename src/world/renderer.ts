@@ -172,6 +172,7 @@ export function renderWorld(
   joystick: JoystickVisual | null,
   dt: number,
   alpha = 1,
+  invulnSec = 0,
 ): void {
   const { ctx } = renderer;
   const w = window.innerWidth;
@@ -367,8 +368,8 @@ export function renderWorld(
   );
   const renderChained = renderWrecks.filter((wr) => wr.chained);
 
-  // Metallic interlocking tow chain links
-  drawTowChainArt(ctx, renderTruck, renderChained);
+  // Metallic interlocking tow chain links (crimson danger tint on tail when Hazard mode is ON)
+  drawTowChainArt(ctx, renderTruck, renderChained, state.chainHazardMode);
 
   // Detailed multi-part wreck vehicles
   for (const wreck of renderWrecks) {
@@ -390,7 +391,7 @@ export function renderWorld(
     ...tier.current,
     color: getPrestigeSkinColor(state.prestigeLevel, tier.current.color),
   };
-  drawTruckArt(ctx, renderTruck, skinnedTier, tier.tierIndex, renderer.timeSec);
+  drawTruckArt(ctx, renderTruck, skinnedTier, tier.tierIndex, renderer.timeSec, invulnSec);
 
   // Dedicated golden wayfinder arrow for any active untowed Golden Wreck
   const goldenTarget = zones.wrecks.find((wr) => wr.golden && !wr.chained);

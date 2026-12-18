@@ -89,3 +89,69 @@ export function stepChain(
     leader = { x: node.x, y: node.y };
   }
 }
+
+function pointToSegmentDist(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq < 0.0001) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq));
+  return Math.hypot(px - (ax + abx * t), py - (ay + aby * t));
+}
+
+/**
+ * Checks whether the hauler's cab/nose collides with its own trailing chain
+ * (starting at link index >= 2 so normal tight turns never cause unfair hits).
+ */
+export function checkSelfChainCollision(
+  truck: TruckState,
+  chained: WreckVehicle[],
+): boolean {
+  if (chained.length < 3) return false;
+  // Probe slightly forward of truck center (the bumper/cab)
+  const probeX = truck.x + Math.cos(truck.angle) * (truck.radius * 0.45);
+  const probeY = truck.y + Math.sin(truck.angle) * (truck.radius * 0.45);
+  const hitRadius = truck.radius * 0.78;
+
+  for (let i = 2; i < chained.length; i++) {
+    const curr = chained[i];
+    const prev = chained[i - 1];
+    // Check collision against the towed wreck body
+    const wreckR = Math.min(curr.width, curr.height) * 0.5;
+    if (Math.hypot(probeX - curr.x, probeY - curr.y) < hitRadius + wreckR) {
+      return true;
+    }
+    // Check collision against the chain segment connecting prev -> curr
+    if (pointToSegmentDist(probeX, probeY, prev.x, prev.y, curr.x, curr.y) < hitRadius) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Detaches all currently chained wrecks and nudges them outward on a self-crash
+ * so the player is never trapped inside their own chain.
+ */
+export function scatterChainedWrecks(truck: TruckState, chained: WreckVehicle[]): void {
+  for (const w of chained) {
+    w.chained = false;
+    const dx = w.x - truck.x;
+    const dy = w.y - truck.y;
+    const d = Math.hypot(dx, dy) || 1;
+    w.x += (dx / d) * 32;
+    w.y += (dy / d) * 32;
+    w.prevX = w.x;
+    w.prevY = w.y;
+    w.vx = 0;
+    w.vy = 0;
+  }
+  chained.length = 0;
+}

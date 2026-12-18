@@ -456,12 +456,15 @@ export function drawTowChainArt(
   ctx: CanvasRenderingContext2D,
   truck: TruckState,
   chained: WreckVehicle[],
+  hazardMode = false,
 ): void {
   if (chained.length === 0) return;
 
   ctx.save();
   let prev = getHitchPoint(truck);
-  for (const wreck of chained) {
+  for (let idx = 0; idx < chained.length; idx++) {
+    const wreck = chained[idx];
+    const dangerousSegment = hazardMode && idx >= 2;
     const dx = wreck.x - prev.x;
     const dy = wreck.y - prev.y;
     const dist = Math.hypot(dx, dy);
@@ -481,8 +484,14 @@ export function drawTowChainArt(
       ctx.beginPath();
       ctx.ellipse(1, 2, 5.5, 3, 0, 0, Math.PI * 2);
       ctx.fill();
-      // Steel link ring
-      ctx.strokeStyle = i % 2 === 0 ? '#94a3b8' : '#e2e8f0';
+      // Steel link ring (tinted crimson on live hazard tail segments)
+      ctx.strokeStyle = dangerousSegment
+        ? i % 2 === 0
+          ? '#ef4444'
+          : '#fca5a5'
+        : i % 2 === 0
+          ? '#94a3b8'
+          : '#e2e8f0';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.ellipse(0, 0, 5.2, 2.7, 0, 0, Math.PI * 2);
@@ -689,6 +698,7 @@ export function drawTruckArt(
   tier: TruckTier,
   tierIndex: number,
   timeSec: number,
+  invulnSec = 0,
 ): void {
   const scale = tier.bodyScale;
   const len = truck.radius * 2.35 * scale;
@@ -697,6 +707,9 @@ export function drawTruckArt(
   const hw = wid / 2;
 
   ctx.save();
+  if (invulnSec > 0 && Math.floor(timeSec * 16) % 2 === 0) {
+    ctx.globalAlpha = 0.55;
+  }
   ctx.translate(truck.x, truck.y);
   ctx.rotate(truck.angle);
 
