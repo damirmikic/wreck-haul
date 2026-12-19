@@ -464,6 +464,7 @@ function boot(): void {
     updateRivalBots(
       bots,
       truck,
+      chained,
       zones,
       pads,
       state,
@@ -537,6 +538,21 @@ function boot(): void {
           sound.playCrateSmash();
           triggerShake(renderer, 3, 0.09);
         }
+      },
+      (bot, stolenWreck) => {
+        sound.playCrash();
+        spawnBumperScrape(vfx, stolenWreck.x, stolenWreck.y);
+        triggerShake(renderer, 5, 0.16);
+        pads.feedbacks.push({
+          x: stolenWreck.x,
+          y: stolenWreck.y - 22,
+          text: stolenWreck.golden
+            ? `⚠ ${bot.name} STOLE GOLDEN WRECK!`
+            : `⚠ ${bot.name} SNATCHED YOUR TAIL!`,
+          color: '#f87171',
+          life: 1.4,
+          maxLife: 1.4,
+        });
       },
     );
 

@@ -20,6 +20,8 @@ export interface RivalBot {
   maxCapacity: number;
   chainedIds: number[];
   stunSec: number;
+  stealCooldownSec: number;
+  huntingPlayer: boolean;
   score: number;
 }
 
@@ -60,6 +62,8 @@ export function syncRivalBotCount(bots: RivalBot[], unlockedZones: number): void
       maxCapacity: 3 + idx,
       chainedIds: [],
       stunSec: 0,
+      stealCooldownSec: 0,
+      huntingPlayer: false,
       score: 0,
     });
   }
@@ -97,6 +101,7 @@ function getNearestDrop(
 export function updateRivalBots(
   bots: RivalBot[],
   truck: TruckState,
+  playerChained: WreckVehicle[],
   zones: WorldZones,
   pads: WorldPads,
   state: GameState,
@@ -108,12 +113,19 @@ export function updateRivalBots(
   onBotStunned: (bot: RivalBot, droppedCount: number, hitX: number, hitY: number) => void,
   onPlayerStunned: (bot: RivalBot, hitX: number, hitY: number) => void,
   onBumperBump?: (hitX: number, hitY: number) => void,
+  onLoadStolen?: (bot: RivalBot, wreck: WreckVehicle) => void,
 ): void {
   syncRivalBotCount(bots, state.unlockedZones);
   const worldW = state.unlockedZones * ZONE_WIDTH;
   const allBotClaimed = getBotClaimedWreckIds(bots);
+  const playerHasGolden = playerChained.some((w) => w.golden);
 
   for (const bot of bots) {
+    bot.huntingPlayer = false;
+    if (bot.stealCooldownSec > 0) {
+      bot.stealCooldownSec = Math.max(0, bot.stealCooldownSec - dt);
+    }
+
     // Prune any wrecks that no longer exist or were grabbed by the player
     bot.chainedIds = bot.chainedIds.filter((id) => {
       const w = zones.wrecks.find((wr) => wr.id === id);
@@ -127,6 +139,26 @@ export function updateRivalBots(
       bot.x += bot.vx * dt;
       bot.y += bot.vy * dt;
       continue;
+    }
+
+    // Check if bot snatches the player's tail wreck right off their chain!
+    if (
+      bot.stealCooldownSec <= 0 &&
+      playerInvulnSec <= 0 &&
+      state.addons.winch < 3 &&
+      playerChained.length > 0 &&
+      bot.chainedIds.length < bot.maxCapacity
+    ) {
+      const tail = playerChained[playerChained.length - 1];
+      const tailDist = Math.hypot(tail.x - bot.x, tail.y - bot.y);
+      if (tailDist <= bot.radius + Math.max(tail.width, tail.height) * 0.55 + 10) {
+        playerChained.pop();
+        tail.chained = false;
+        bot.chainedIds.push(tail.id);
+        allBotClaimed.add(tail.id);
+        bot.stealCooldownSec = 2.4;
+        onLoadStolen?.(bot, tail);
+      }
     }
 
     // Two-way Ram Collision: faster / Nitro + Spiked Bullbar truck wins and stuns the other!
@@ -216,28 +248,45 @@ export function updateRivalBots(
         continue;
       }
     } else {
-      // Seek nearest available wreck (prioritize Golden Wrecks!)
-      let best: WreckVehicle | null = null;
-      let bestScore = Infinity;
-      for (const w of zones.wrecks) {
-        if (w.chained || allBotClaimed.has(w.id) || droneClaimedIds.has(w.id)) continue;
-        const d = Math.hypot(w.x - bot.x, w.y - bot.y);
-        const weightedDist = w.golden ? d * 0.35 : d;
-        if (weightedDist < bestScore) {
-          bestScore = weightedDist;
-          best = w;
-        }
-      }
+      // Ambush & steal check: if player is hauling a juicy load nearby, chase their tail!
+      const playerDist = Math.hypot(truck.x - bot.x, truck.y - bot.y);
+      const ambushRange = playerHasGolden ? 680 : 480;
+      const canHuntPlayer =
+        bot.stealCooldownSec <= 0 &&
+        playerInvulnSec <= 0 &&
+        (playerChained.length >= 2 || playerHasGolden) &&
+        playerDist <= ambushRange;
 
-      if (best) {
-        targetX = best.x;
-        targetY = best.y;
+      if (canHuntPlayer && playerChained.length > 0) {
+        const tail = playerChained[playerChained.length - 1];
+        bot.huntingPlayer = true;
+        targetX = tail.x;
+        targetY = tail.y;
         hasTarget = true;
+      } else {
+        // Seek nearest available wreck (prioritize Golden Wrecks!)
+        let best: WreckVehicle | null = null;
+        let bestScore = Infinity;
+        for (const w of zones.wrecks) {
+          if (w.chained || allBotClaimed.has(w.id) || droneClaimedIds.has(w.id)) continue;
+          const d = Math.hypot(w.x - bot.x, w.y - bot.y);
+          const weightedDist = w.golden ? d * 0.35 : d;
+          if (weightedDist < bestScore) {
+            bestScore = weightedDist;
+            best = w;
+          }
+        }
 
-        // Grab wreck when within rival magnet radius
-        if (Math.hypot(best.x - bot.x, best.y - bot.y) <= 58) {
-          bot.chainedIds.push(best.id);
-          allBotClaimed.add(best.id);
+        if (best) {
+          targetX = best.x;
+          targetY = best.y;
+          hasTarget = true;
+
+          // Grab wreck when within rival magnet radius
+          if (Math.hypot(best.x - bot.x, best.y - bot.y) <= 58) {
+            bot.chainedIds.push(best.id);
+            allBotClaimed.add(best.id);
+          }
         }
       }
     }
@@ -246,7 +295,8 @@ export function updateRivalBots(
       const dx = targetX - bot.x;
       const dy = targetY - bot.y;
       const dist = Math.hypot(dx, dy) || 1;
-      const baseSpeed = 205 + state.unlockedZones * 12;
+      const huntBoost = bot.huntingPlayer ? 1.12 : 1.0;
+      const baseSpeed = (205 + state.unlockedZones * 12) * huntBoost;
       const drag = Math.max(0.62, 1 - carriedWrecks.length * 0.06);
       const desiredVx = (dx / dist) * baseSpeed * drag;
       const desiredVy = (dy / dist) * baseSpeed * drag;

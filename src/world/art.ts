@@ -1168,13 +1168,21 @@ export function drawRivalBotArt(
   ctx.strokeRect(-hl, -hw, len, wid);
   ctx.restore();
 
-  // Floating name badge & stunned indicator
+  // Floating name badge, hunting warning & stunned indicator
   ctx.save();
   ctx.textAlign = 'center';
   if (bot.stunSec > 0) {
     ctx.fillStyle = '#fde047';
     ctx.font = '900 11px system-ui';
     ctx.fillText('★ STUNNED! ★', bot.x, bot.y - 30);
+  } else if (bot.huntingPlayer) {
+    const label = `⚠ ${bot.name} STEALING!`;
+    ctx.font = '900 10.5px system-ui';
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = 'rgba(127, 29, 29, 0.9)';
+    ctx.fillRect(bot.x - tw / 2 - 5, bot.y - 38, tw + 10, 16);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillText(label, bot.x, bot.y - 26);
   } else {
     const label = `${bot.name} (${carriedWrecks.length}/${bot.maxCapacity})`;
     ctx.font = '800 10px system-ui';
