@@ -44,10 +44,12 @@ import { createRivalBots, getBotClaimedWreckIds, updateRivalBots } from './world
 import { createRenderer, renderWorld, triggerShake } from './world/renderer';
 import {
   createVfxState,
+  spawnBumperScrape,
   spawnCrateSmash,
   spawnCrushBurst,
   spawnLockSparks,
   spawnNitroFlame,
+  spawnRamCollision,
   spawnUpgradeBurst,
   updateVfx,
 } from './world/vfx';
@@ -225,9 +227,18 @@ function boot(): void {
   let nitroCharge = 1;
   let wasBoosting = false;
   let nitroFlameTimer = 0;
+  let hitStopSec = 0;
+  let bumpSfxCooldown = 0;
   let lastTierIndex = getTruckTierInfo(state).tierIndex;
 
   function step(dt: number): void {
+    if (hitStopSec > 0) {
+      hitStopSec = Math.max(0, hitStopSec - dt);
+      return;
+    }
+    if (bumpSfxCooldown > 0) {
+      bumpSfxCooldown = Math.max(0, bumpSfxCooldown - dt);
+    }
     simTime += dt;
     const tierInfo = getTruckTierInfo(state);
     truck.hitchOffset = tierInfo.current.hitchOffset;
@@ -432,20 +443,25 @@ function boot(): void {
           maxLife: 1.0,
         });
       },
-      (bot, droppedCount) => {
-        sound.playCrash();
-        spawnCrushBurst(vfx, bot.x, bot.y, [bot.color], 2);
-        triggerShake(renderer, 6, 0.2);
+      (bot, droppedCount, hitX, hitY) => {
+        hitStopSec = 0.045;
+        sound.playRamImpact(true);
+        spawnRamCollision(vfx, hitX, hitY, true, bot.color);
+        triggerShake(renderer, 9, 0.28);
         pads.feedbacks.push({
-          x: bot.x,
-          y: bot.y - 34,
-          text: droppedCount > 0 ? `RAMMED ${bot.name}! STOLE ${droppedCount}!` : `RAMMED ${bot.name}!`,
+          x: hitX,
+          y: hitY - 26,
+          text:
+            droppedCount > 0
+              ? `💥 SMASHED ${bot.name}! STOLE ${droppedCount}!`
+              : `💥 SMASHED ${bot.name}!`,
           color: '#fde047',
-          life: 1.25,
-          maxLife: 1.25,
+          life: 1.35,
+          maxLife: 1.35,
         });
       },
-      (bot) => {
+      (bot, hitX, hitY) => {
+        hitStopSec = 0.045;
         playerStunSec = getPlayerStunDuration(state);
         crashInvulnSec = playerStunSec + 1.1;
         // Heavy-Duty Winch protects towed chain when stunned (Lv0: drop 2, Lv1-2: drop 1, Lv3: drop 0!)
@@ -460,20 +476,28 @@ function boot(): void {
           tail.prevY = tail.y;
           dropped += 1;
         }
-        sound.playCrash();
-        spawnCrushBurst(vfx, truck.x, truck.y, [bot.color, '#f87171'], 2);
-        triggerShake(renderer, 7.5, 0.26);
+        sound.playRamImpact(false);
+        spawnRamCollision(vfx, hitX, hitY, false, bot.color);
+        triggerShake(renderer, 10, 0.32);
         pads.feedbacks.push({
-          x: truck.x,
-          y: truck.y - 42,
+          x: hitX,
+          y: hitY - 26,
           text:
             dropped > 0
-              ? `STUNNED BY ${bot.name}! LOST ${dropped}!`
-              : `STUNNED BY ${bot.name}!`,
+              ? `💥 STUNNED BY ${bot.name}! LOST ${dropped}!`
+              : `💥 STUNNED BY ${bot.name}!`,
           color: '#f87171',
-          life: 1.4,
-          maxLife: 1.4,
+          life: 1.45,
+          maxLife: 1.45,
         });
+      },
+      (hitX, hitY) => {
+        if (bumpSfxCooldown <= 0) {
+          bumpSfxCooldown = 0.22;
+          spawnBumperScrape(vfx, hitX, hitY);
+          sound.playCrateSmash();
+          triggerShake(renderer, 3, 0.09);
+        }
       },
     );
 

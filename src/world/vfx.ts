@@ -26,9 +26,22 @@ export interface TireMark {
   maxLife: number;
 }
 
+export interface Shockwave {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
 export interface VfxState {
   particles: Particle[];
   tireMarks: TireMark[];
+  shockwaves: Shockwave[];
+  screenFlashColor: string;
+  screenFlashAlpha: number;
   crusherSlam: number; // 1..0 jaw slam animation timer
   prevWheelL: { x: number; y: number } | null;
   prevWheelR: { x: number; y: number } | null;
@@ -42,6 +55,9 @@ export function createVfxState(): VfxState {
   return {
     particles: [],
     tireMarks: [],
+    shockwaves: [],
+    screenFlashColor: '#ffffff',
+    screenFlashAlpha: 0,
     crusherSlam: 0,
     prevWheelL: null,
     prevWheelR: null,
@@ -232,6 +248,108 @@ export function spawnNitroFlame(
   }
 }
 
+/** Heavy hauler-vs-hauler ram collision: shockwave, metallic sparks, paint shards, smoke & flash. */
+export function spawnRamCollision(
+  vfx: VfxState,
+  hitX: number,
+  hitY: number,
+  playerWon: boolean,
+  botColor: string,
+): void {
+  const ringColor = playerWon ? '#fde047' : '#ef4444';
+  vfx.shockwaves.push({
+    x: hitX,
+    y: hitY,
+    radius: 10,
+    maxRadius: 74,
+    color: ringColor,
+    life: 0.28,
+    maxLife: 0.28,
+  });
+
+  // Brief translucent screen edge flash
+  vfx.screenFlashColor = playerWon ? '#fef08a' : '#ef4444';
+  vfx.screenFlashAlpha = playerWon ? 0.16 : 0.24;
+
+  // Bright hot metal sparks bursting from impact point
+  for (let i = 0; i < 24; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const spd = 140 + Math.random() * 280;
+    pushParticle(vfx, {
+      x: hitX,
+      y: hitY,
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd,
+      size: 2.5 + Math.random() * 3,
+      color: i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? '#fde047' : '#fb923c',
+      life: 0.22 + Math.random() * 0.2,
+      maxLife: 0.42,
+      kind: 'spark',
+      rotation: a,
+      vRot: 0,
+    });
+  }
+
+  // Paint & bumper shards from both haulers
+  for (let i = 0; i < 12; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const spd = 85 + Math.random() * 190;
+    pushParticle(vfx, {
+      x: hitX + (Math.random() - 0.5) * 14,
+      y: hitY + (Math.random() - 0.5) * 14,
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd,
+      size: 4 + Math.random() * 4.5,
+      color: i % 2 === 0 ? botColor : '#e2e8f0',
+      life: 0.4 + Math.random() * 0.28,
+      maxLife: 0.68,
+      kind: 'debris',
+      rotation: Math.random() * Math.PI * 2,
+      vRot: (Math.random() - 0.5) * 18,
+    });
+  }
+
+  // Impact dust/smoke cloud
+  for (let i = 0; i < 6; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const spd = 35 + Math.random() * 65;
+    pushParticle(vfx, {
+      x: hitX,
+      y: hitY,
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd,
+      size: 7 + Math.random() * 5,
+      color: '#cbd5e1',
+      life: 0.45,
+      maxLife: 0.45,
+      kind: 'smoke',
+      rotation: 0,
+      vRot: 0,
+    });
+  }
+}
+
+/** Lighter spark spray on low-speed bumper-to-bumper scrape. */
+export function spawnBumperScrape(vfx: VfxState, hitX: number, hitY: number): void {
+  for (let i = 0; i < 8; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const spd = 80 + Math.random() * 140;
+    pushParticle(vfx, {
+      x: hitX,
+      y: hitY,
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd,
+      size: 2 + Math.random() * 2,
+      color: i % 2 === 0 ? '#fde047' : '#ffffff',
+      life: 0.18 + Math.random() * 0.1,
+      maxLife: 0.28,
+      kind: 'spark',
+      rotation: a,
+      vRot: 0,
+    });
+  }
+}
+
 export function updateVfx(
   vfx: VfxState,
   truckX: number,
@@ -244,6 +362,19 @@ export function updateVfx(
 ): void {
   if (vfx.crusherSlam > 0) {
     vfx.crusherSlam = Math.max(0, vfx.crusherSlam - dt * 2.8);
+  }
+  if (vfx.screenFlashAlpha > 0) {
+    vfx.screenFlashAlpha = Math.max(0, vfx.screenFlashAlpha - dt * 1.4);
+  }
+  for (let i = vfx.shockwaves.length - 1; i >= 0; i--) {
+    const sw = vfx.shockwaves[i];
+    sw.life -= dt;
+    if (sw.life <= 0) {
+      vfx.shockwaves.splice(i, 1);
+      continue;
+    }
+    const progress = 1 - sw.life / sw.maxLife;
+    sw.radius = 10 + (sw.maxRadius - 10) * (1 - Math.pow(1 - progress, 2));
   }
 
   // Tire tracks behind rear wheels when moving
@@ -351,6 +482,21 @@ export function drawTireMarks(ctx: CanvasRenderingContext2D, vfx: VfxState): voi
 }
 
 export function drawParticles(ctx: CanvasRenderingContext2D, vfx: VfxState): void {
+  // Expanding impact shockwave rings
+  if (vfx.shockwaves.length > 0) {
+    ctx.save();
+    for (const sw of vfx.shockwaves) {
+      const t = Math.max(0, sw.life / sw.maxLife);
+      ctx.globalAlpha = t * 0.9;
+      ctx.strokeStyle = sw.color;
+      ctx.lineWidth = 2 + t * 5;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   if (vfx.particles.length === 0) return;
   ctx.save();
   for (const p of vfx.particles) {

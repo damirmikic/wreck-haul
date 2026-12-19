@@ -105,8 +105,9 @@ export function updateRivalBots(
   playerInvulnSec: number,
   dt: number,
   onBotCrush: (bot: RivalBot, x: number, y: number, count: number, colors: string[]) => void,
-  onBotStunned: (bot: RivalBot, droppedCount: number) => void,
-  onPlayerStunned: (bot: RivalBot) => void,
+  onBotStunned: (bot: RivalBot, droppedCount: number, hitX: number, hitY: number) => void,
+  onPlayerStunned: (bot: RivalBot, hitX: number, hitY: number) => void,
+  onBumperBump?: (hitX: number, hitY: number) => void,
 ): void {
   syncRivalBotCount(bots, state.unlockedZones);
   const worldW = state.unlockedZones * ZONE_WIDTH;
@@ -130,7 +131,10 @@ export function updateRivalBots(
 
     // Two-way Ram Collision: faster / Nitro + Spiked Bullbar truck wins and stuns the other!
     const distToPlayer = Math.hypot(truck.x - bot.x, truck.y - bot.y);
-    if (distToPlayer < truck.radius + bot.radius + 4) {
+    const minDist = truck.radius + bot.radius + 4;
+    if (distToPlayer < minDist) {
+      const hitX = (truck.x + bot.x) * 0.5;
+      const hitY = (truck.y + bot.y) * 0.5;
       const playerSpeed = Math.hypot(truck.vx, truck.vy);
       const botSpeed = Math.hypot(bot.vx, bot.vy);
       const playerPower = playerSpeed * getRamPowerMultiplier(state, playerBoosting);
@@ -149,19 +153,32 @@ export function updateRivalBots(
         bot.chainedIds = [];
         bot.stunSec = getRivalStunDuration(state);
         const pushAngle = Math.atan2(bot.y - truck.y, bot.x - truck.x);
-        bot.vx = Math.cos(pushAngle) * 240;
-        bot.vy = Math.sin(pushAngle) * 240;
-        onBotStunned(bot, dropped);
+        bot.vx = Math.cos(pushAngle) * 260;
+        bot.vy = Math.sin(pushAngle) * 260;
+        onBotStunned(bot, dropped, hitX, hitY);
         continue;
       } else if (playerInvulnSec <= 0 && botSpeed > 85) {
         // Rival bot rams and stuns the player!
         const knockAngle = Math.atan2(truck.y - bot.y, truck.x - bot.x);
-        truck.vx = Math.cos(knockAngle) * 240;
-        truck.vy = Math.sin(knockAngle) * 240;
-        bot.vx = -Math.cos(knockAngle) * 90;
-        bot.vy = -Math.sin(knockAngle) * 90;
-        onPlayerStunned(bot);
+        truck.vx = Math.cos(knockAngle) * 250;
+        truck.vy = Math.sin(knockAngle) * 250;
+        bot.vx = -Math.cos(knockAngle) * 95;
+        bot.vy = -Math.sin(knockAngle) * 95;
+        onPlayerStunned(bot, hitX, hitY);
         continue;
+      } else {
+        // Low-speed fender-bender: elastic separation + bumper sparks so trucks never ghost through each other
+        const sepAngle = Math.atan2(bot.y - truck.y, bot.x - truck.x);
+        const overlap = minDist - distToPlayer;
+        bot.x += Math.cos(sepAngle) * overlap * 0.6;
+        bot.y += Math.sin(sepAngle) * overlap * 0.6;
+        truck.x -= Math.cos(sepAngle) * overlap * 0.4;
+        truck.y -= Math.sin(sepAngle) * overlap * 0.4;
+        bot.vx += Math.cos(sepAngle) * 85;
+        bot.vy += Math.sin(sepAngle) * 85;
+        truck.vx -= Math.cos(sepAngle) * 65;
+        truck.vy -= Math.sin(sepAngle) * 65;
+        onBumperBump?.(hitX, hitY);
       }
     }
 

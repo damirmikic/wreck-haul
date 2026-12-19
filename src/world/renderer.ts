@@ -547,6 +547,15 @@ export function renderWorld(
     ctx.stroke();
   }
 
+  // Screen-space impact flash on heavy hauler collisions
+  if (vfx.screenFlashAlpha > 0.005) {
+    ctx.save();
+    ctx.globalAlpha = vfx.screenFlashAlpha;
+    ctx.fillStyle = vfx.screenFlashColor;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+
   // Top HUD bar + contextual onboarding pill
   drawHud(ctx, state, w);
   if (hintText) {

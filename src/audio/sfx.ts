@@ -254,6 +254,38 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.32);
   }
+
+  /** Layered bass thud + metallic bumper clank for hauler-vs-hauler impacts. */
+  playRamImpact(playerWon: boolean): void {
+    if (this.muted || this.suspendedByHost) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+
+    // Low bass impact thud
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = 'triangle';
+    thud.frequency.setValueAtTime(125, now);
+    thud.frequency.exponentialRampToValueAtTime(34, now + 0.16);
+    thudGain.gain.setValueAtTime(0.22, now);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    thud.connect(thudGain).connect(this.masterGain);
+    thud.start(now);
+    thud.stop(now + 0.19);
+
+    // Metallic bumper clank
+    const clank = ctx.createOscillator();
+    const clankGain = ctx.createGain();
+    clank.type = 'square';
+    clank.frequency.setValueAtTime(playerWon ? 540 : 210, now);
+    clank.frequency.exponentialRampToValueAtTime(playerWon ? 820 : 95, now + 0.14);
+    clankGain.gain.setValueAtTime(0.1, now);
+    clankGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    clank.connect(clankGain).connect(this.masterGain);
+    clank.start(now);
+    clank.stop(now + 0.17);
+  }
 }
 
 export const sound = new SoundEngine();
