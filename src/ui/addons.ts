@@ -14,6 +14,7 @@ export function initAddonsShop(
   hudRoot: HTMLElement,
   state: GameState,
   onAddonBought: (key: AddonKey, newLevel: number) => void,
+  onOpenChange?: (open: boolean) => void,
 ): AddonsShopHandle {
   // Compact "🔧 ADDONS" button at bottom-left so top bar never crowds on mobile
   const btn = document.createElement('button');
@@ -127,6 +128,7 @@ export function initAddonsShop(
     open = true;
     renderModal();
     modal.style.display = 'flex';
+    onOpenChange?.(true);
   });
 
   modal.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -136,6 +138,7 @@ export function initAddonsShop(
     if (target === modal || target?.closest('[data-close-addons]')) {
       open = false;
       modal.style.display = 'none';
+      onOpenChange?.(false);
       return;
     }
     const buyEl = target?.closest('[data-buy-addon]') as HTMLElement | null;

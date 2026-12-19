@@ -56,6 +56,7 @@ import {
 import { initDailyChecklist, syncDailyChecklist } from './ui/daily';
 import { initAddonsShop } from './ui/addons';
 import { initHazardUi } from './ui/hazard';
+import { initTitleOverlay } from './ui/title';
 import { initVictoryModal } from './ui/victory';
 import { initMuteButton, initNitroButton, sound } from './audio/sfx';
 import { portal } from './sdk/portal';
@@ -90,33 +91,64 @@ function boot(): void {
   const vfx = createVfxState();
   const renderer = createRenderer(canvas, truck.x, truck.y);
 
-  const victoryModal = initVictoryModal(hudRoot, () => {
-    performPrestige(state);
-    zones = createWorldZones(state.unlockedZones);
-    syncDroneCount(drones, 0);
-    bots = createRivalBots(state.unlockedZones);
-    chained = [];
-    truck.x = 600;
-    truck.y = 600;
-    truck.prevX = 600;
-    truck.prevY = 600;
-    truck.vx = 0;
-    truck.vy = 0;
-    lastTierIndex = 0;
-    nitroCharge = 1;
-    sound.playZoneUnlock();
-    portal.happytime();
-    spawnUpgradeBurst(vfx, truck.x, truck.y, '#facc15');
-    pads.feedbacks.push({
-      x: truck.x,
-      y: truck.y - 44,
-      text: `★ PRESTIGE ${state.prestigeLevel} STARTED!`,
-      color: '#facc15',
-      life: 2.0,
-      maxLife: 2.0,
-    });
-    syncDailyChecklist(state);
-  });
+  let hasStartedGameplay = false;
+  let paused = document.hidden;
+
+  let victoryModal!: ReturnType<typeof initVictoryModal>;
+  let hazardUi!: ReturnType<typeof initHazardUi>;
+  let addonsShop!: ReturnType<typeof initAddonsShop>;
+  let titleOverlay!: ReturnType<typeof initTitleOverlay>;
+
+  const isAnyModalOpen = () =>
+    (titleOverlay?.isOpen() ?? false) ||
+    (victoryModal?.isOpen() ?? false) ||
+    (hazardUi?.isModalOpen() ?? false) ||
+    (addonsShop?.isOpen() ?? false);
+
+  const syncPortalGameplay = () => {
+    if (!hasStartedGameplay || paused || isAnyModalOpen()) {
+      portal.gameplayStop();
+    } else {
+      portal.gameplayStart();
+    }
+  };
+
+  victoryModal = initVictoryModal(
+    hudRoot,
+    () => {
+      performPrestige(state);
+      zones = createWorldZones(state.unlockedZones);
+      syncDroneCount(drones, 0);
+      bots = createRivalBots(state.unlockedZones);
+      chained = [];
+      truck.x = 600;
+      truck.y = 600;
+      truck.prevX = 600;
+      truck.prevY = 600;
+      truck.vx = 0;
+      truck.vy = 0;
+      lastTierIndex = 0;
+      hazardLives = getMaxHazardLives(state);
+      hazardUi.update(state.chainHazardMode, hazardLives, getMaxHazardLives(state));
+      nitroCharge = 1;
+      sound.playZoneUnlock();
+      portal.happytime();
+      spawnUpgradeBurst(vfx, truck.x, truck.y, '#facc15');
+      pads.feedbacks.push({
+        x: truck.x,
+        y: truck.y - 44,
+        text: `★ PRESTIGE ${state.prestigeLevel} STARTED!`,
+        color: '#facc15',
+        life: 2.0,
+        maxLife: 2.0,
+      });
+      syncDailyChecklist(state);
+    },
+    (open) => {
+      if (open) input.reset();
+      syncPortalGameplay();
+    },
+  );
 
   initDailyChecklist(hudRoot);
   initMuteButton(hudRoot);
@@ -124,7 +156,7 @@ function boot(): void {
   let crashInvulnSec = 0;
   let playerStunSec = 0;
 
-  const hazardUi = initHazardUi(
+  hazardUi = initHazardUi(
     hudRoot,
     state,
     (enabled) => {
@@ -153,25 +185,37 @@ function boot(): void {
       truck.vy = 0;
       hazardUi.update(state.chainHazardMode, hazardLives, maxL);
     },
+    (open) => {
+      if (open) input.reset();
+      syncPortalGameplay();
+    },
   );
   hazardUi.update(state.chainHazardMode, hazardLives, getMaxHazardLives(state));
 
-  const addonsShop = initAddonsShop(hudRoot, state, (key, newLevel) => {
-    if (key === 'armor') {
-      hazardLives = Math.min(getMaxHazardLives(state), hazardLives + 1);
-      hazardUi.update(state.chainHazardMode, hazardLives, getMaxHazardLives(state));
-    }
-    spawnUpgradeBurst(vfx, truck.x, truck.y, '#fde047');
-    triggerShake(renderer, 4.5, 0.16);
-    pads.feedbacks.push({
-      x: truck.x,
-      y: truck.y - 44,
-      text: `INSTALLED ${key.toUpperCase()} LV.${newLevel}!`,
-      color: '#fde047',
-      life: 1.35,
-      maxLife: 1.35,
-    });
-  });
+  addonsShop = initAddonsShop(
+    hudRoot,
+    state,
+    (key, newLevel) => {
+      if (key === 'armor') {
+        hazardLives = Math.min(getMaxHazardLives(state), hazardLives + 1);
+        hazardUi.update(state.chainHazardMode, hazardLives, getMaxHazardLives(state));
+      }
+      spawnUpgradeBurst(vfx, truck.x, truck.y, '#fde047');
+      triggerShake(renderer, 4.5, 0.16);
+      pads.feedbacks.push({
+        x: truck.x,
+        y: truck.y - 44,
+        text: `INSTALLED ${key.toUpperCase()} LV.${newLevel}!`,
+        color: '#fde047',
+        life: 1.35,
+        maxLife: 1.35,
+      });
+    },
+    (open) => {
+      if (open) input.reset();
+      syncPortalGameplay();
+    },
+  );
   addonsShop.updateButton(state);
 
   const nitroBtn = initNitroButton(hudRoot, (active) => {
@@ -179,20 +223,17 @@ function boot(): void {
   });
   syncDailyChecklist(state);
 
-  let hasStartedGameplay = false;
-  let paused = document.hidden;
-
-  const onFirstUserGesture = () => {
+  titleOverlay = initTitleOverlay(hudRoot, state, () => {
     sound.unlock();
-    if (!hasStartedGameplay) {
-      hasStartedGameplay = true;
-      if (!paused) portal.gameplayStart();
-    }
-    window.removeEventListener('pointerdown', onFirstUserGesture);
-    window.removeEventListener('keydown', onFirstUserGesture);
-  };
-  window.addEventListener('pointerdown', onFirstUserGesture, { passive: true });
-  window.addEventListener('keydown', onFirstUserGesture, { passive: true });
+    hasStartedGameplay = true;
+    lastTime = performance.now();
+    accumulator = 0;
+    syncPortalGameplay();
+  });
+
+  window.addEventListener('resize', () => {
+    hazardUi.update(state.chainHazardMode, hazardLives, getMaxHazardLives(state));
+  });
 
   void portal.init();
 
@@ -208,15 +249,13 @@ function boot(): void {
       input.reset();
       saveGameState(state);
       sound.suspendForBackground();
-      portal.gameplayStop();
+      syncPortalGameplay();
     } else {
       paused = false;
       lastTime = performance.now();
       accumulator = 0;
       sound.resumeFromBackground();
-      if (hasStartedGameplay) {
-        portal.gameplayStart();
-      }
+      syncPortalGameplay();
     }
   });
 
@@ -557,23 +596,25 @@ function boot(): void {
     // Schedule the next frame first so a single exception can never stop the loop.
     requestAnimationFrame(frame);
 
-    if (paused || hazardUi.isModalOpen() || addonsShop.isOpen()) {
+    if (paused) {
       lastTime = now;
       return;
     }
 
     const frameDt = Math.min(Math.max(0, (now - lastTime) / 1000), MAX_FRAME_DT);
     lastTime = now;
-    accumulator += frameDt;
 
     try {
-      let steps = 0;
-      while (accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
-        step(FIXED_DT);
-        accumulator -= FIXED_DT;
-        steps += 1;
+      if (!isAnyModalOpen()) {
+        accumulator += frameDt;
+        let steps = 0;
+        while (accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+          step(FIXED_DT);
+          accumulator -= FIXED_DT;
+          steps += 1;
+        }
+        if (steps >= MAX_STEPS_PER_FRAME) accumulator = 0; // drop backlog instead of spiralling
       }
-      if (steps >= MAX_STEPS_PER_FRAME) accumulator = 0; // drop backlog instead of spiralling
 
       renderWorld(
         renderer,
@@ -587,7 +628,7 @@ function boot(): void {
         state,
         input.getJoystickVisual(),
         frameDt,
-        accumulator / FIXED_DT,
+        isAnyModalOpen() ? 1 : accumulator / FIXED_DT,
         crashInvulnSec,
         playerStunSec,
       );

@@ -16,6 +16,7 @@ function getNextSkinName(nextPrestige: number): string {
 export function initVictoryModal(
   hudRoot: HTMLElement,
   onPrestige: () => void,
+  onOpenChange?: (open: boolean) => void,
 ): VictoryModalHandle {
   const backdrop = document.createElement('div');
   backdrop.id = 'victory-modal';
@@ -51,8 +52,10 @@ export function initVictoryModal(
   let open = false;
 
   const hide = () => {
+    if (!open) return;
     open = false;
     backdrop.style.display = 'none';
+    onOpenChange?.(false);
   };
 
   backdrop.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -70,6 +73,7 @@ export function initVictoryModal(
   return {
     show(state: GameState) {
       open = true;
+      onOpenChange?.(true);
       const nextStar = state.prestigeLevel + 1;
       const currentMult = getPrestigeMultiplier(state).toFixed(1);
       const nextMult = (1 + nextStar * 0.5).toFixed(1);

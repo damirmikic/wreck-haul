@@ -15,6 +15,7 @@ export function initHazardUi(
   state: GameState,
   onToggle: (enabled: boolean) => void,
   onRespawn: () => void,
+  onOpenChange?: (open: boolean) => void,
 ): HazardUiHandle {
   // Compact toggle button placed cleanly to the right of #mute-toggle
   const btn = document.createElement('button');
@@ -109,6 +110,7 @@ export function initHazardUi(
     if (target?.closest('[data-action="respawn"]')) {
       modalOpen = false;
       modal.style.display = 'none';
+      onOpenChange?.(false);
       onRespawn();
     } else if (target?.closest('[data-action="safe"]')) {
       modalOpen = false;
@@ -116,18 +118,20 @@ export function initHazardUi(
       state.chainHazardMode = false;
       saveGameState(state);
       onToggle(false);
+      onOpenChange?.(false);
       onRespawn();
     }
   });
 
   return {
     update(enabled: boolean, lives: number, maxLives: number) {
-      const key = `${enabled ? 1 : 0}|${lives}|${maxLives}`;
+      const compact = typeof window !== 'undefined' && window.innerWidth < 460;
+      const key = `${enabled ? 1 : 0}|${lives}|${maxLives}|${compact ? 1 : 0}`;
       if (key === lastKey) return;
       lastKey = key;
 
       if (enabled) {
-        btn.textContent = '💀 CHAIN CRASH +25%';
+        btn.textContent = compact ? '💀 +25%' : '💀 CHAIN CRASH +25%';
         btn.style.borderColor = '#ef4444';
         btn.style.color = '#fca5a5';
         livesEl.style.display = 'block';
@@ -135,7 +139,7 @@ export function initHazardUi(
         const empty = '🖤'.repeat(Math.max(0, maxLives - lives));
         livesEl.textContent = `${full}${empty}`;
       } else {
-        btn.textContent = '🛡 CHAIN SAFE';
+        btn.textContent = compact ? '🛡 SAFE' : '🛡 CHAIN SAFE';
         btn.style.borderColor = 'rgba(148,163,184,0.28)';
         btn.style.color = '#e2e8f0';
         livesEl.style.display = 'none';
@@ -144,6 +148,7 @@ export function initHazardUi(
 
     showWreckedModal(repairCost: number, maxLives: number) {
       modalOpen = true;
+      onOpenChange?.(true);
       card.innerHTML = `
         <div style="font-size:34px;margin-bottom:4px;">💥</div>
         <div style="font-size:19px;font-weight:900;color:#f87171;">RIG WRECKED!</div>

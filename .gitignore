@@ -1,4 +1,5 @@
 node_modules/
 dist/
 dist-crazygames/
+*.zip
 .DS_Store

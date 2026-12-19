@@ -70,7 +70,13 @@ function drawTruckSilhouette(
 let cachedCashValue = -1;
 let cachedCashText = '$0';
 
-function formatCash(value: number): string {
+function formatCash(value: number, compact = false): string {
+  if (compact && value >= 1_000_000) {
+    return `$${(value / 1_000_000).toFixed(2)}M`;
+  }
+  if (compact && value >= 100_000) {
+    return `$${(value / 1_000).toFixed(1)}k`;
+  }
   if (value !== cachedCashValue) {
     cachedCashValue = value;
     cachedCashText = `$${value.toLocaleString()}`;
@@ -147,9 +153,9 @@ export function drawHud(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#ffd166';
-  ctx.font = compact ? '900 16px system-ui' : '900 19px system-ui';
+  ctx.font = compact ? '900 14px system-ui' : '900 19px system-ui';
   const cashY = state.prestigeLevel > 0 ? barY + 21 : barY + barHeight / 2;
-  ctx.fillText(formatCash(state.cash), cashX, cashY);
+  ctx.fillText(formatCash(state.cash, compact), cashX, cashY);
 
   if (state.prestigeLevel > 0) {
     ctx.fillStyle = '#facc15';
@@ -164,18 +170,17 @@ export function drawHud(
   // 2) Active Biome + Zone Gate Progress (center)
   const activeZone = ZONES[state.zoneIndex] ?? ZONES[0];
   const nextZone = ZONES[state.unlockedZones] ?? null;
-  const centerX = barX + barWidth * 0.46;
-  const progressBarW = compact ? 110 : 190;
+  const centerX = barX + barWidth * (compact ? 0.51 : 0.46);
+  const progressBarW = compact ? 96 : 190;
   const progressBarH = 7;
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#f8fafc';
-  ctx.font = compact ? 'bold 11px system-ui' : 'bold 12px system-ui';
-  ctx.fillText(
-    `Z${state.zoneIndex + 1}/${ZONES.length} ${activeZone.name}`,
-    centerX,
-    barY + 17,
-  );
+  ctx.font = compact ? 'bold 10px system-ui' : 'bold 12px system-ui';
+  const zoneLabel = compact
+    ? `Z${state.zoneIndex + 1}/${ZONES.length} ${activeZone.name.split(' ')[0]}`
+    : `Z${state.zoneIndex + 1}/${ZONES.length} ${activeZone.name}`;
+  ctx.fillText(zoneLabel, centerX, barY + 17);
 
   // Zone progress track
   const pX = centerX - progressBarW / 2;
