@@ -5,6 +5,8 @@ import { sound } from '../audio/sfx';
 
 export interface AddonsShopHandle {
   updateButton(state: GameState): void;
+  toggle(): void;
+  close(): void;
   isOpen(): boolean;
 }
 
@@ -103,13 +105,25 @@ export function initAddonsShop(
     `;
   }
 
-  btn.addEventListener('pointerdown', (e) => e.stopPropagation());
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
+  const openModal = () => {
+    if (open) return;
     open = true;
     renderModal();
     modal.style.display = 'flex';
     onOpenChange?.(true);
+  };
+
+  const closeModal = () => {
+    if (!open) return;
+    open = false;
+    modal.style.display = 'none';
+    onOpenChange?.(false);
+  };
+
+  btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openModal();
   });
 
   modal.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -117,9 +131,7 @@ export function initAddonsShop(
     e.stopPropagation();
     const target = e.target as HTMLElement | null;
     if (target === modal || target?.closest('[data-close-addons]')) {
-      open = false;
-      modal.style.display = 'none';
-      onOpenChange?.(false);
+      closeModal();
       return;
     }
     const buyEl = target?.closest('[data-buy-addon]') as HTMLElement | null;
@@ -151,11 +163,18 @@ export function initAddonsShop(
 
       const badge =
         affordableCount > 0
-          ? `<span style="background:#22c55e;color:#052e16;font-size:9.5px;font-weight:900;padding:1px 5px;border-radius:99px;">${affordableCount}</span>`
+          ? `<span style="background:#22c55e;color:#052e16;font-size:9.5px;font-weight:900;padding:1px 5px;border:1px solid #052e16;">${affordableCount}</span>`
           : '';
-      btn.innerHTML = `<span>🔧 ADDONS</span>${badge}`;
+      btn.innerHTML = `<span>🔧 ADDONS</span><span style="font-family:'Trebuchet MS',sans-serif;font-size:10px;color:#94a3b8;font-weight:900;">[G]</span>${badge}`;
       btn.style.borderColor = affordableCount > 0 ? '#22c55e' : '#f59e0b';
     },
+
+    toggle() {
+      if (open) closeModal();
+      else openModal();
+    },
+
+    close: closeModal,
 
     isOpen() {
       return open;

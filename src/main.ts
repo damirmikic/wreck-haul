@@ -235,6 +235,19 @@ function boot(): void {
     hazardUi.update(state.chainHazardMode, hazardLives, getMaxHazardLives(state));
   });
 
+  // Keyboard shortcuts: G toggles Garage Addons, Escape closes it
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    if (e.code === 'KeyG') {
+      if (titleOverlay.isOpen() || victoryModal.isOpen() || hazardUi.isModalOpen()) return;
+      e.preventDefault();
+      addonsShop.toggle();
+    } else if (e.code === 'Escape' && addonsShop.isOpen()) {
+      e.preventDefault();
+      addonsShop.close();
+    }
+  });
+
   void portal.init();
 
   window.addEventListener('pagehide', () => {

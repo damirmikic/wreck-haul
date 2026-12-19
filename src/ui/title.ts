@@ -37,6 +37,7 @@ export function initTitleOverlay(
       <div style="background:#0c1017;border:1px solid #334155;padding:10px 12px;margin-bottom:16px;font-size:11.5px;color:#cbd5e1;line-height:1.55;">
         <div><span class="g-keycap">WASD</span> / <span class="g-keycap">ARROWS</span> / <span class="g-keycap">DRAG</span> Steer Rig</div>
         <div style="margin-top:4px;"><span class="g-keycap">SPACE</span> / <span class="g-keycap">⚡</span> Nitro Boost &amp; Ram Rivals</div>
+        <div style="margin-top:4px;"><span class="g-keycap">G</span> Garage Addons</div>
       </div>
       <button type="button" id="play-btn" class="g-btn g-btn-amber" style="width:100%;padding:14px 16px;font-size:17px;">
         ${playLabel}
