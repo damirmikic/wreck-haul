@@ -114,22 +114,19 @@ export function initDailyChecklist(hudRoot: HTMLElement): void {
 
   const el = document.createElement('div');
   el.id = 'daily-checklist';
+  el.className = 'g-plate';
   el.style.cssText = [
     'position:fixed',
-    'top:calc(74px + env(safe-area-inset-top, 0px))',
+    'top:calc(76px + env(safe-area-inset-top, 0px))',
     'right:calc(12px + env(safe-area-inset-right, 0px))',
-    'min-width:136px',
-    'max-width:216px',
-    'background:rgba(15,23,42,0.86)',
-    'border:1px solid rgba(148,163,184,0.26)',
-    'border-radius:10px',
-    'padding:7px 10px',
+    'min-width:142px',
+    'max-width:224px',
     'color:#f8fafc',
     'font-size:11px',
     'line-height:1.35',
     'pointer-events:auto',
     'cursor:pointer',
-    'backdrop-filter:blur(4px)',
+    'overflow:hidden',
   ].join(';');
 
   el.addEventListener('pointerdown', (e) => {
@@ -185,29 +182,30 @@ export function syncDailyChecklist(state: GameState): void {
   const chevron = collapsed ? '▸' : '▾';
   const badgeHtml =
     unclaimedCount > 0
-      ? `<span style="background:#22c55e;color:#052e16;font-weight:900;font-size:9px;padding:1px 5px;border-radius:99px;">+${unclaimedCount}</span>`
+      ? `<span style="background:#22c55e;color:#052e16;font-weight:900;font-size:9.5px;padding:1px 5px;border:1px solid #052e16;">+${unclaimedCount}</span>`
       : '';
 
   const rowsHtml = collapsed
     ? ''
-    : tasks
+    : `<div style="padding:5px 10px 8px;background:#0c1017;border-top:1px solid #334155;">${tasks
         .map((t) => {
           const rightSide =
             t.done && !t.claimed
-              ? `<button type="button" data-claim-id="${t.id}" style="background:#22c55e;color:#052e16;border:none;border-radius:6px;padding:2px 6px;font-size:10px;font-weight:900;cursor:pointer;">+$${t.reward}</button>`
-              : `<span style="font-variant-numeric:tabular-nums;color:${t.claimed ? '#4ade80' : '#94a3b8'};">${t.claimed ? '✓' : `${t.progress}/${t.target}`}</span>`;
+              ? `<button type="button" data-claim-id="${t.id}" class="g-btn g-btn-green" style="padding:2px 7px;font-size:10px;">+$${t.reward}</button>`
+              : `<span style="font-variant-numeric:tabular-nums;font-weight:800;color:${t.claimed ? '#4ade80' : '#94a3b8'};">${t.claimed ? '✓' : `${t.progress}/${t.target}`}</span>`;
           return `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0;color:${t.done ? '#4ade80' : '#e2e8f0'};">
-        <span style="text-decoration:${t.claimed ? 'line-through' : 'none'};opacity:${t.claimed ? '0.75' : '1'};">${t.done ? '✓' : '○'} ${t.label}</span>
+        <span style="font-weight:700;text-decoration:${t.claimed ? 'line-through' : 'none'};opacity:${t.claimed ? '0.7' : '1'};">${t.done ? '✓' : '▸'} ${t.label}</span>
         ${rightSide}
       </div>`;
         })
-        .join('');
+        .join('')}</div>`;
 
   containerEl.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;${collapsed ? '' : 'margin-bottom:5px;'}font-weight:700;color:#ffd166;font-size:11px;">
-      <span>DAILY ${chevron}</span>
-      <span style="display:flex;align-items:center;gap:5px;color:#94a3b8;font-weight:600;">${badgeHtml}${completedCount}/3</span>
+    <div style="height:4px;background:repeating-linear-gradient(-45deg,#f59e0b 0 6px,#111827 6px 12px);"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;">
+      <span class="g-display" style="color:#fde047;font-size:12px;">JOBS ${chevron}</span>
+      <span style="display:flex;align-items:center;gap:5px;color:#94a3b8;font-weight:800;font-size:11px;">${badgeHtml}${completedCount}/3</span>
     </div>
     ${rowsHtml}
   `;

@@ -2,31 +2,37 @@ import type { GameState } from '../state';
 import { getPrestigeMultiplier, getTruckTierInfo } from '../state';
 import { ZONES } from '../world/zones';
 
-const hasNativeRoundRect =
-  typeof CanvasRenderingContext2D !== 'undefined' &&
-  typeof CanvasRenderingContext2D.prototype.roundRect === 'function';
-
-/** roundRect with an arcTo fallback for Safari < 16 / Firefox < 112 / older Chromebooks. */
-function drawRoundedRect(
+/** Draws a chamfered / beveled industrial metal plate path (works on all browsers). */
+function drawChamferedPlate(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   w: number,
   h: number,
-  r: number,
+  cut: number,
 ): void {
+  const c = Math.max(0, Math.min(cut, w / 3, h / 3));
   ctx.beginPath();
-  if (hasNativeRoundRect) {
-    ctx.roundRect(x, y, w, h, r);
-    return;
-  }
-  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.moveTo(x + c, y);
+  ctx.lineTo(x + w - c, y);
+  ctx.lineTo(x + w, y + c);
+  ctx.lineTo(x + w, y + h - c);
+  ctx.lineTo(x + w - c, y + h);
+  ctx.lineTo(x + c, y + h);
+  ctx.lineTo(x, y + h - c);
+  ctx.lineTo(x, y + c);
   ctx.closePath();
+}
+
+function drawRivet(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  ctx.beginPath();
+  ctx.arc(x, y, 2.3, 0, Math.PI * 2);
+  ctx.fillStyle = '#090b0f';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x - 0.5, y - 0.5, 1.4, 0, Math.PI * 2);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fill();
 }
 
 function drawTruckSilhouette(
@@ -39,28 +45,21 @@ function drawTruckSilhouette(
   accentColor: string,
 ): void {
   const drawShape = () => {
-    // Truck cab + flatbed tow rig silhouette
     ctx.beginPath();
-    // Bed
-    ctx.rect(x, y + height * 0.32, width * 0.56, height * 0.36);
-    // Cab
+    ctx.rect(x, y + height * 0.34, width * 0.56, height * 0.34);
     ctx.rect(x + width * 0.56, y + height * 0.14, width * 0.34, height * 0.54);
-    // Hood
-    ctx.rect(x + width * 0.88, y + height * 0.34, width * 0.12, height * 0.34);
-    // Rear & front wheels
+    ctx.rect(x + width * 0.88, y + height * 0.36, width * 0.12, height * 0.32);
     ctx.moveTo(x + width * 0.24, y + height * 0.78);
     ctx.arc(x + width * 0.2, y + height * 0.78, height * 0.19, 0, Math.PI * 2);
     ctx.moveTo(x + width * 0.82, y + height * 0.78);
     ctx.arc(x + width * 0.78, y + height * 0.78, height * 0.19, 0, Math.PI * 2);
   };
 
-  // Dark locked silhouette base
   ctx.save();
   drawShape();
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.24)';
   ctx.fill();
 
-  // Filled progress clip from left to right
   ctx.clip();
   ctx.fillStyle = accentColor;
   ctx.fillRect(x, y, width * Math.max(0, Math.min(1, progress)), height);
@@ -101,9 +100,8 @@ if (typeof window !== 'undefined') {
 }
 
 /**
- * Draws the compact top HUD bar (cash, active biome, zone gate progress,
- * and next-truck silhouette + %) pinned to the top edge with safe-area padding
- * so it never overlaps notches or mobile virtual joystick controls.
+ * Draws the industrial chamfered gunmetal dashboard HUD bar (cash, prestige,
+ * active biome, segmented zone gate gauge, and next-truck blueprint bay).
  */
 export function drawHud(
   ctx: CanvasRenderingContext2D,
@@ -111,106 +109,164 @@ export function drawHud(
   viewportWidth: number,
 ): void {
   const pad = 10;
-  const barHeight = 54;
-  const barWidth = Math.min(viewportWidth - pad * 2, 760);
+  const barHeight = 56;
+  const barWidth = Math.min(viewportWidth - pad * 2, 780);
   const barX = (viewportWidth - barWidth) / 2;
   const barY = pad + cachedSafeTop;
   const compact = barWidth < 460;
 
   ctx.save();
 
-  // Soft HUD shadow
-  drawRoundedRect(ctx, barX, barY + 3, barWidth, barHeight, 13);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  // Hard 3D drop extrusion
+  drawChamferedPlate(ctx, barX, barY + 4, barWidth, barHeight, 10);
+  ctx.fillStyle = '#07090d';
   ctx.fill();
 
-  // Top bar container
-  drawRoundedRect(ctx, barX, barY, barWidth, barHeight, 13);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+  // Brushed gunmetal plate body
+  const metalGrad = ctx.createLinearGradient(0, barY, 0, barY + barHeight);
+  metalGrad.addColorStop(0, '#2a323e');
+  metalGrad.addColorStop(0.5, '#1b2029');
+  metalGrad.addColorStop(1, '#12161d');
+  drawChamferedPlate(ctx, barX, barY, barWidth, barHeight, 10);
+  ctx.fillStyle = metalGrad;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-  ctx.lineWidth = 1.2;
+
+  // Top brushed steel specular rim
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+  ctx.fillRect(barX, barY, barWidth, 3);
+  // Subtle left amber hazard accent bar
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(barX, barY, 5, barHeight);
+  // Subtle right accent bar
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(barX + barWidth - 5, barY, 5, barHeight);
+  ctx.restore();
+
+  // Heavy outer steel border
+  drawChamferedPlate(ctx, barX, barY, barWidth, barHeight, 10);
+  ctx.strokeStyle = '#526072';
+  ctx.lineWidth = 2;
   ctx.stroke();
 
-  // 1) Golden Coin Icon + Cash (left)
-  const coinX = barX + 20;
+  // 4 corner rivets
+  drawRivet(ctx, barX + 12, barY + 9);
+  drawRivet(ctx, barX + barWidth - 12, barY + 9);
+  drawRivet(ctx, barX + 12, barY + barHeight - 9);
+  drawRivet(ctx, barX + barWidth - 12, barY + barHeight - 9);
+
+  // 1) Embossed Gold Coin + Cash Readout (left)
+  const coinX = barX + 27;
   const coinY = barY + barHeight / 2;
   ctx.beginPath();
-  ctx.arc(coinX, coinY, 9, 0, Math.PI * 2);
+  ctx.arc(coinX, coinY + 1, 10.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#78350f';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(coinX, coinY, 9.5, 0, Math.PI * 2);
   ctx.fillStyle = '#f59e0b';
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(coinX, coinY, 6.5, 0, Math.PI * 2);
+  ctx.arc(coinX, coinY, 7, 0, Math.PI * 2);
   ctx.fillStyle = '#fde047';
   ctx.fill();
-  ctx.fillStyle = '#92400e';
-  ctx.font = '900 10px system-ui';
+  ctx.fillStyle = '#78350f';
+  ctx.font = '900 11px Impact, "Arial Black", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('$', coinX, coinY + 0.5);
 
-  const cashX = barX + 35;
+  const cashX = barX + 43;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffd166';
-  ctx.font = compact ? '900 14px system-ui' : '900 19px system-ui';
-  const cashY = state.prestigeLevel > 0 ? barY + 21 : barY + barHeight / 2;
-  ctx.fillText(formatCash(state.cash, compact), cashX, cashY);
+  ctx.font = compact
+    ? '900 15px Impact, "Arial Black", sans-serif'
+    : '900 20px Impact, "Arial Black", sans-serif';
+  const cashY = state.prestigeLevel > 0 ? barY + 21 : barY + barHeight / 2 + 1;
+  const cashStr = formatCash(state.cash, compact);
+  // Hard arcade text shadow
+  ctx.fillStyle = '#07090d';
+  ctx.fillText(cashStr, cashX + 1.5, cashY + 2);
+  ctx.fillStyle = '#fde047';
+  ctx.fillText(cashStr, cashX, cashY);
 
   if (state.prestigeLevel > 0) {
-    ctx.fillStyle = '#facc15';
-    ctx.font = '800 10px system-ui';
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '800 10px "Trebuchet MS", sans-serif';
     ctx.fillText(
-      `★${state.prestigeLevel} (×${getPrestigeMultiplier(state).toFixed(1)})`,
+      `★${state.prestigeLevel} · ×${getPrestigeMultiplier(state).toFixed(1)}`,
       cashX,
-      barY + 39,
+      barY + 41,
     );
   }
 
-  // 2) Active Biome + Zone Gate Progress (center)
+  // 2) Active Biome + Segmented Industrial Zone Gauge (center)
   const activeZone = ZONES[state.zoneIndex] ?? ZONES[0];
   const nextZone = ZONES[state.unlockedZones] ?? null;
-  const centerX = barX + barWidth * (compact ? 0.51 : 0.46);
-  const progressBarW = compact ? 96 : 190;
-  const progressBarH = 7;
+  const centerX = barX + barWidth * (compact ? 0.51 : 0.47);
+  const progressBarW = compact ? 98 : 204;
+  const progressBarH = 10;
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = compact ? 'bold 10px system-ui' : 'bold 12px system-ui';
+  ctx.font = compact
+    ? '900 10.5px Impact, "Arial Black", sans-serif'
+    : '900 12.5px Impact, "Arial Black", sans-serif';
   const zoneLabel = compact
-    ? `Z${state.zoneIndex + 1}/${ZONES.length} ${activeZone.name.split(' ')[0]}`
-    : `Z${state.zoneIndex + 1}/${ZONES.length} ${activeZone.name}`;
-  ctx.fillText(zoneLabel, centerX, barY + 17);
+    ? `Z${state.zoneIndex + 1}/${ZONES.length} ${activeZone.name.split(' ')[0].toUpperCase()}`
+    : `Z${state.zoneIndex + 1}/${ZONES.length} · ${activeZone.name.toUpperCase()}`;
+  ctx.fillStyle = '#07090d';
+  ctx.fillText(zoneLabel, centerX + 1, barY + 17);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText(zoneLabel, centerX, barY + 15.5);
 
-  // Zone progress track
+  // Recessed dark gauge slot
   const pX = centerX - progressBarW / 2;
-  const pY = barY + 28;
-  drawRoundedRect(ctx, pX, pY, progressBarW, progressBarH, 4);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-  ctx.fill();
+  const pY = barY + 25;
+  ctx.fillStyle = '#090c11';
+  ctx.fillRect(pX, pY, progressBarW, progressBarH);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(pX, pY, progressBarW, progressBarH);
 
-  const fillW = Math.max(0, Math.min(1, state.zoneProgress)) * progressBarW;
+  // Glowing bar fill
+  const fillW = Math.max(0, Math.min(1, state.zoneProgress)) * (progressBarW - 2);
   if (fillW > 0) {
-    drawRoundedRect(ctx, pX, pY, Math.max(6, fillW), progressBarH, 4);
-    ctx.fillStyle = nextZone ? nextZone.accentColor : '#2ecc71';
-    ctx.fill();
+    ctx.fillStyle = nextZone ? nextZone.accentColor : '#22c55e';
+    ctx.fillRect(pX + 1, pY + 1, fillW, progressBarH - 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.fillRect(pX + 1, pY + 1, fillW, 3);
   }
 
-  ctx.font = '600 9px system-ui';
+  // Segmented gauge tick dividers
+  ctx.fillStyle = 'rgba(9, 12, 17, 0.55)';
+  const ticks = compact ? 5 : 8;
+  for (let i = 1; i < ticks; i++) {
+    ctx.fillRect(pX + (progressBarW / ticks) * i, pY + 1, 1.5, progressBarH - 2);
+  }
+
+  ctx.font = '800 9px "Trebuchet MS", sans-serif';
   ctx.fillStyle = '#94a3b8';
   const gateText = nextZone
-    ? `Gate ${Math.round(state.zoneProgress * 100)}% · $${nextZone.unlockCost}`
-    : 'All Zones Unlocked';
-  ctx.fillText(gateText, centerX, barY + 44);
+    ? `GATE ${Math.round(state.zoneProgress * 100)}% · $${nextZone.unlockCost.toLocaleString()}`
+    : 'ALL ZONES UNLOCKED';
+  ctx.fillText(gateText, centerX, barY + 45);
 
-  // 3) Next-Truck Silhouette + Percentage (right)
+  // 3) Next-Truck Blueprint Bay + Percentage (right)
   const tier = getTruckTierInfo(state);
-  const rightEdge = barX + barWidth - 12;
+  const rightEdge = barX + barWidth - 18;
   const pct = Math.round(tier.progress * 100);
-  const silW = compact ? 36 : 44;
+  const silW = compact ? 34 : 44;
   const silH = 22;
-  const silX = rightEdge - silW - (compact ? 40 : 54);
-  const silY = barY + 9;
+  const silX = rightEdge - silW - (compact ? 36 : 52);
+  const silY = barY + 8;
+
+  // Recessed blueprint bay behind silhouette
+  ctx.fillStyle = '#0a0e14';
+  ctx.fillRect(silX - 4, silY - 2, silW + 8, silH + 5);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(silX - 4, silY - 2, silW + 8, silH + 5);
 
   drawTruckSilhouette(
     ctx,
@@ -223,14 +279,19 @@ export function drawHud(
   );
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 12px system-ui';
-  ctx.fillText(tier.next ? `${pct}%` : 'MAX', rightEdge, barY + 20);
+  ctx.font = '900 13px Impact, "Arial Black", sans-serif';
+  const pctStr = tier.next ? `${pct}%` : 'MAX';
+  ctx.fillStyle = '#07090d';
+  ctx.fillText(pctStr, rightEdge + 1, barY + 21);
+  ctx.fillStyle = tier.next ? '#f8fafc' : '#c084fc';
+  ctx.fillText(pctStr, rightEdge, barY + 19.5);
 
   ctx.fillStyle = '#94a3b8';
-  ctx.font = '600 9px system-ui';
-  const tierLabel = tier.next ? `Next: ${tier.next.name}` : tier.current.name;
-  ctx.fillText(tierLabel, rightEdge, barY + 40);
+  ctx.font = '800 9px "Trebuchet MS", sans-serif';
+  const tierLabel = tier.next
+    ? `NEXT: ${tier.next.name.toUpperCase()}`
+    : tier.current.name.toUpperCase();
+  ctx.fillText(tierLabel, rightEdge, barY + 42);
 
   ctx.restore();
 }

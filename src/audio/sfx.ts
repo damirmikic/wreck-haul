@@ -294,24 +294,19 @@ export function initMuteButton(hudRoot: HTMLElement): void {
   const btn = document.createElement('button');
   btn.id = 'mute-toggle';
   btn.type = 'button';
+  btn.className = 'g-btn g-btn-steel';
   btn.setAttribute('aria-label', 'Toggle sound');
   btn.style.cssText = [
     'position:fixed',
-    'top:calc(74px + env(safe-area-inset-top, 0px))',
+    'top:calc(76px + env(safe-area-inset-top, 0px))',
     'left:calc(12px + env(safe-area-inset-left, 0px))',
     'width:38px',
     'height:38px',
-    'border-radius:10px',
-    'border:1px solid rgba(148,163,184,0.28)',
-    'background:rgba(15,23,42,0.82)',
-    'color:#f8fafc',
     'font-size:16px',
-    'cursor:pointer',
     'pointer-events:auto',
     'display:flex',
     'align-items:center',
     'justify-content:center',
-    'backdrop-filter:blur(4px)',
   ].join(';');
 
   const syncLabel = () => {
@@ -342,42 +337,39 @@ export function initNitroButton(
   const btn = document.createElement('button');
   btn.id = 'nitro-btn';
   btn.type = 'button';
+  btn.className = 'g-btn g-btn-steel';
   btn.setAttribute('aria-label', 'Nitro Boost');
   btn.style.cssText = [
     'position:fixed',
     'bottom:calc(20px + env(safe-area-inset-bottom, 0px))',
     'right:calc(16px + env(safe-area-inset-right, 0px))',
-    'width:76px',
-    'height:54px',
-    'border-radius:14px',
-    'border:2px solid #38bdf8',
-    'background:rgba(15,23,42,0.88)',
+    'width:84px',
+    'height:56px',
+    'border-color:#38bdf8',
+    'background:#0c1322',
     'color:#f8fafc',
-    'font-weight:900',
-    'font-size:11px',
-    'cursor:pointer',
+    'font-size:13px',
     'pointer-events:auto',
     'overflow:hidden',
     'display:flex',
     'flex-direction:column',
     'align-items:center',
     'justify-content:center',
-    'gap:3px',
-    'backdrop-filter:blur(4px)',
+    'gap:2px',
     'touch-action:none',
   ].join(';');
 
   const fillBar = document.createElement('div');
   fillBar.style.cssText =
-    'position:absolute;left:0;bottom:0;top:0;width:100%;background:linear-gradient(90deg,rgba(14,165,233,0.45),rgba(56,189,248,0.65));pointer-events:none;transition:width 0.06s linear;';
+    'position:absolute;left:0;bottom:0;top:0;width:100%;background:linear-gradient(180deg,#38bdf8 0%,#0284c7 100%);opacity:0.65;pointer-events:none;transition:width 0.06s linear;';
 
   const label = document.createElement('span');
-  label.style.cssText = 'position:relative;z-index:1;letter-spacing:0.4px;';
+  label.style.cssText = 'position:relative;z-index:1;text-shadow:0 2px 0 #090b0f;';
   label.textContent = '⚡ NITRO';
 
   const hint = document.createElement('span');
-  hint.style.cssText = 'position:relative;z-index:1;font-size:9px;color:#bae6fd;font-weight:700;';
-  hint.textContent = 'SPACE';
+  hint.style.cssText = 'position:relative;z-index:1;font-family:"Trebuchet MS",sans-serif;font-size:9px;color:#e0f2fe;font-weight:900;letter-spacing:0.8px;';
+  hint.textContent = '[SPACE]';
 
   btn.append(fillBar, label, hint);
 

@@ -17,77 +17,50 @@ export function initHazardUi(
   onRespawn: () => void,
   onOpenChange?: (open: boolean) => void,
 ): HazardUiHandle {
-  // Compact toggle button placed cleanly to the right of #mute-toggle
+  // Industrial chamfered switch next to #mute-toggle
   const btn = document.createElement('button');
   btn.id = 'hazard-toggle';
   btn.type = 'button';
+  btn.className = 'g-btn g-btn-steel';
   btn.setAttribute('aria-label', 'Toggle Chain Crash Mode');
   btn.style.cssText = [
     'position:fixed',
-    'top:calc(74px + env(safe-area-inset-top, 0px))',
+    'top:calc(76px + env(safe-area-inset-top, 0px))',
     'left:calc(58px + env(safe-area-inset-left, 0px))',
     'height:38px',
-    'padding:0 10px',
-    'border-radius:10px',
-    'border:1px solid rgba(148,163,184,0.28)',
-    'background:rgba(15,23,42,0.84)',
-    'color:#e2e8f0',
-    'font-size:11px',
-    'font-weight:800',
-    'cursor:pointer',
+    'padding:0 11px',
+    'font-size:11.5px',
     'pointer-events:auto',
     'display:flex',
     'align-items:center',
     'gap:5px',
-    'backdrop-filter:blur(4px)',
   ].join(';');
 
-  // Hearts indicator right below #mute-toggle / #hazard-toggle when Hazard mode is ON
+  // Armored hearts plate right below #mute-toggle
   const livesEl = document.createElement('div');
   livesEl.id = 'hazard-lives';
+  livesEl.className = 'g-plate';
   livesEl.style.cssText = [
     'position:fixed',
-    'top:calc(118px + env(safe-area-inset-top, 0px))',
+    'top:calc(120px + env(safe-area-inset-top, 0px))',
     'left:calc(12px + env(safe-area-inset-left, 0px))',
-    'padding:4px 9px',
-    'border-radius:9px',
-    'border:1px solid rgba(239,68,68,0.45)',
-    'background:rgba(15,23,42,0.84)',
+    'padding:4px 10px',
+    'border-color:#ef4444',
     'font-size:13px',
     'letter-spacing:2px',
     'pointer-events:none',
     'display:none',
-    'backdrop-filter:blur(4px)',
   ].join(';');
 
   // Wrecked / Out-of-Lives Modal
   const modal = document.createElement('div');
   modal.id = 'wrecked-modal';
-  modal.style.cssText = [
-    'position:fixed',
-    'inset:0',
-    'display:none',
-    'align-items:center',
-    'justify-content:center',
-    'background:rgba(2,6,23,0.72)',
-    'backdrop-filter:blur(6px)',
-    'pointer-events:auto',
-    'z-index:22',
-    'padding:16px',
-  ].join(';');
+  modal.className = 'g-modal-backdrop';
+  modal.style.zIndex = '22';
 
   const card = document.createElement('div');
-  card.style.cssText = [
-    'width:100%',
-    'max-width:330px',
-    'background:#0f172a',
-    'border:2px solid #ef4444',
-    'border-radius:16px',
-    'padding:20px',
-    'color:#f8fafc',
-    'text-align:center',
-    'box-shadow:0 20px 50px rgba(0,0,0,0.65)',
-  ].join(';');
+  card.className = 'g-plate';
+  card.style.cssText = 'width:100%;max-width:340px;overflow:hidden;border-color:#ef4444;';
 
   modal.appendChild(card);
   hudRoot.append(btn, livesEl, modal);
@@ -150,18 +123,21 @@ export function initHazardUi(
       modalOpen = true;
       onOpenChange?.(true);
       card.innerHTML = `
-        <div style="font-size:34px;margin-bottom:4px;">💥</div>
-        <div style="font-size:19px;font-weight:900;color:#f87171;">RIG WRECKED!</div>
-        <div style="font-size:12px;color:#94a3b8;margin:6px 0 14px;">
-          You slammed into your own tow chain and lost all ${maxLives} lives.
-        </div>
-        <div style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);border-radius:10px;padding:10px;margin-bottom:16px;font-size:12px;">
-          Repair Fee: <strong style="color:#ffd166;">-$${repairCost.toLocaleString()}</strong> (15% cash)<br/>
-          <span style="color:#94a3b8;font-size:10px;">All upgrades, addons, zones, drones &amp; prestige are safe.</span>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          <button type="button" data-action="respawn" style="background:#ef4444;color:#fff;border:none;border-radius:10px;padding:11px;font-weight:900;font-size:13px;cursor:pointer;">🔧 REPAIR &amp; RESPAWN (${maxLives} ❤️)</button>
-          <button type="button" data-action="safe" style="background:rgba(148,163,184,0.16);color:#e2e8f0;border:1px solid rgba(148,163,184,0.3);border-radius:10px;padding:9px;font-weight:700;font-size:12px;cursor:pointer;">Switch to 🛡 Chain Safe Mode</button>
+        <div style="height:8px;background:repeating-linear-gradient(-45deg,#ef4444 0 10px,#111827 10px 20px);"></div>
+        <div style="padding:20px;text-align:center;">
+          <div style="font-size:34px;margin-bottom:4px;">💥</div>
+          <div class="g-display" style="font-size:24px;color:#f87171;">RIG WRECKED!</div>
+          <div style="font-size:12px;color:#94a3b8;margin:6px 0 14px;">
+            You slammed into your own tow chain and lost all ${maxLives} lives.
+          </div>
+          <div style="background:#0c1017;border:1px solid #7f1d1d;padding:10px;margin-bottom:16px;font-size:12px;">
+            REPAIR FEE: <strong style="color:#fde047;">-$${repairCost.toLocaleString()}</strong> (15% cash)<br/>
+            <span style="color:#94a3b8;font-size:10px;">All upgrades, addons, zones, drones &amp; prestige are safe.</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:9px;">
+            <button type="button" data-action="respawn" class="g-btn g-btn-red" style="padding:12px;font-size:14px;">🔧 REPAIR &amp; RESPAWN (${maxLives} ❤️)</button>
+            <button type="button" data-action="safe" class="g-btn g-btn-steel" style="padding:9px;font-size:12px;">SWITCH TO 🛡 CHAIN SAFE</button>
+          </div>
         </div>
       `;
       modal.style.display = 'flex';

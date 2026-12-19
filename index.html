@@ -32,9 +32,9 @@
         width: 100vw;
         height: 100dvh;
         overflow: hidden;
-        background: #141619;
+        background: #101318;
         color: #f4f6f8;
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        font-family: 'Trebuchet MS', 'Segoe UI', system-ui, -apple-system, sans-serif;
         touch-action: none;
       }
 
@@ -51,6 +51,109 @@
         pointer-events: none;
         padding: env(safe-area-inset-top, 12px) env(safe-area-inset-right, 12px)
           env(safe-area-inset-bottom, 12px) env(safe-area-inset-left, 12px);
+      }
+
+      /* ---- Industrial Arcade Gaming UI Theme ---- */
+      .g-display {
+        font-family: 'Impact', 'Arial Black', 'Trebuchet MS', sans-serif;
+        letter-spacing: 0.9px;
+        text-transform: uppercase;
+        text-shadow: 0 2px 0 #090b0f;
+      }
+
+      .g-plate {
+        background: linear-gradient(180deg, #272e38 0%, #151921 100%);
+        border: 2px solid #475569;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 18px rgba(0, 0, 0, 0.65);
+        clip-path: polygon(
+          10px 0,
+          100% 0,
+          100% calc(100% - 10px),
+          calc(100% - 10px) 100%,
+          0 100%,
+          0 10px
+        );
+      }
+
+      .g-hazard-strip {
+        height: 8px;
+        background: repeating-linear-gradient(
+          -45deg,
+          #f59e0b 0 10px,
+          #111827 10px 20px
+        );
+      }
+
+      .g-btn {
+        font-family: 'Impact', 'Arial Black', 'Trebuchet MS', sans-serif;
+        letter-spacing: 0.7px;
+        text-transform: uppercase;
+        border: 2px solid #090b0f;
+        cursor: pointer;
+        transition: transform 0.06s ease, filter 0.08s ease;
+        clip-path: polygon(
+          7px 0,
+          100% 0,
+          100% calc(100% - 7px),
+          calc(100% - 7px) 100%,
+          0 100%,
+          0 7px
+        );
+      }
+
+      .g-btn:active:not(:disabled) {
+        transform: translateY(2px);
+        filter: brightness(1.08);
+      }
+
+      .g-btn-amber {
+        background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
+        color: #111827;
+        box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4), 0 4px 0 #78350f;
+      }
+
+      .g-btn-green {
+        background: linear-gradient(180deg, #4ade80 0%, #16a34a 100%);
+        color: #052e16;
+        box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 3px 0 #14532d;
+      }
+
+      .g-btn-red {
+        background: linear-gradient(180deg, #f87171 0%, #dc2626 100%);
+        color: #fff;
+        box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25), 0 4px 0 #7f1d1d;
+      }
+
+      .g-btn-steel {
+        background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
+        color: #e2e8f0;
+        border-color: #64748b;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 3px 0 #090b0f;
+      }
+
+      .g-keycap {
+        display: inline-block;
+        padding: 1px 6px;
+        margin: 0 2px;
+        background: #1e293b;
+        border: 1px solid #64748b;
+        border-bottom: 3px solid #090b0f;
+        border-radius: 4px;
+        color: #fde047;
+        font-weight: 900;
+        font-size: 10px;
+      }
+
+      .g-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at center, rgba(15, 23, 42, 0.62), rgba(2, 6, 23, 0.88));
+        backdrop-filter: blur(5px);
+        pointer-events: auto;
+        padding: 16px;
       }
     </style>
   </head>

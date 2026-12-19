@@ -11,54 +11,38 @@ export function initTitleOverlay(
 ): TitleOverlayHandle {
   const backdrop = document.createElement('div');
   backdrop.id = 'title-overlay';
-  backdrop.style.cssText = [
-    'position:fixed',
-    'inset:0',
-    'display:flex',
-    'align-items:center',
-    'justify-content:center',
-    'background:radial-gradient(circle at center,rgba(15,23,42,0.58),rgba(2,6,23,0.86))',
-    'backdrop-filter:blur(4px)',
-    'pointer-events:auto',
-    'z-index:30',
-    'padding:16px',
-  ].join(';');
+  backdrop.className = 'g-modal-backdrop';
+  backdrop.style.display = 'flex';
+  backdrop.style.zIndex = '30';
 
   const hasProgress = state.wrecksCrushed > 0 || state.cash > 0 || state.prestigeLevel > 0;
-  const playLabel = hasProgress ? '▶ CONTINUE HAULING' : '▶ PLAY NOW';
+  const playLabel = hasProgress ? '▶ CONTINUE HAULING' : '▶ START ENGINE';
 
   const card = document.createElement('div');
-  card.style.cssText = [
-    'width:100%',
-    'max-width:340px',
-    'background:rgba(15,23,42,0.94)',
-    'border:2px solid #f59e0b',
-    'border-radius:18px',
-    'padding:24px 20px',
-    'color:#f8fafc',
-    'text-align:center',
-    'box-shadow:0 24px 60px rgba(0,0,0,0.7)',
-  ].join(';');
+  card.className = 'g-plate';
+  card.style.cssText = 'width:100%;max-width:360px;overflow:hidden;border-color:#f59e0b;';
 
-  const prestigeLine =
+  const prestigeTag =
     state.prestigeLevel > 0
-      ? `<div style="font-size:11px;font-weight:800;color:#facc15;margin-bottom:6px;">★ PRESTIGE ${state.prestigeLevel}</div>`
+      ? `<div class="g-display" style="display:inline-block;background:#451a03;border:1px solid #f59e0b;color:#fde047;font-size:11px;padding:2px 10px;margin-bottom:8px;">★ PRESTIGE ${state.prestigeLevel}</div>`
       : '';
 
   card.innerHTML = `
-    <div style="font-size:36px;line-height:1;margin-bottom:6px;">🚛</div>
-    ${prestigeLine}
-    <div style="font-size:26px;font-weight:900;letter-spacing:1px;color:#fde047;">SCRAP HAULER</div>
-    <div style="font-size:12px;color:#cbd5e1;margin:6px 0 18px;">
-      Magnet-tow wrecks, crush for cash, out-ram rivals &amp; build the Scrap Rocket.
+    <div class="g-hazard-strip"></div>
+    <div style="padding:22px 22px 20px;text-align:center;">
+      <div style="font-size:38px;line-height:1;margin-bottom:6px;filter:drop-shadow(0 3px 0 #090b0f);">🚛</div>
+      ${prestigeTag}
+      <div class="g-display" style="font-size:34px;line-height:1;color:#fde047;text-shadow:0 4px 0 #78350f,0 6px 14px rgba(0,0,0,0.8);">SCRAP HAULER</div>
+      <div style="font-size:11px;font-weight:800;letter-spacing:1.6px;color:#38bdf8;margin:4px 0 14px;text-transform:uppercase;">Magnet · Crush · Out-Ram Rivals</div>
+      <div style="background:#0c1017;border:1px solid #334155;padding:10px 12px;margin-bottom:16px;font-size:11.5px;color:#cbd5e1;line-height:1.55;">
+        <div><span class="g-keycap">WASD</span> / <span class="g-keycap">ARROWS</span> / <span class="g-keycap">DRAG</span> Steer Rig</div>
+        <div style="margin-top:4px;"><span class="g-keycap">SPACE</span> / <span class="g-keycap">⚡</span> Nitro Boost &amp; Ram Rivals</div>
+      </div>
+      <button type="button" id="play-btn" class="g-btn g-btn-amber" style="width:100%;padding:14px 16px;font-size:17px;">
+        ${playLabel}
+      </button>
     </div>
-    <button type="button" id="play-btn" style="width:100%;background:linear-gradient(90deg,#f59e0b,#eab308);color:#0f172a;border:none;border-radius:12px;padding:13px 16px;font-weight:900;font-size:15px;letter-spacing:0.5px;cursor:pointer;box-shadow:0 6px 20px rgba(245,158,11,0.35);">
-      ${playLabel}
-    </button>
-    <div style="margin-top:14px;font-size:11px;color:#94a3b8;line-height:1.5;">
-      <strong style="color:#e2e8f0;">WASD / Arrows / Drag</strong> to drive<br/>
-      <strong style="color:#38bdf8;">SPACE / ⚡</strong> for Nitro Boost &amp; Rival Ram
-    </div>
+    <div class="g-hazard-strip"></div>
   `;
 
   backdrop.appendChild(card);

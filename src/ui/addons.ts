@@ -16,58 +16,36 @@ export function initAddonsShop(
   onAddonBought: (key: AddonKey, newLevel: number) => void,
   onOpenChange?: (open: boolean) => void,
 ): AddonsShopHandle {
-  // Compact "🔧 ADDONS" button at bottom-left so top bar never crowds on mobile
+  // Industrial chamfered GARAGE / ADDONS button at bottom-left
   const btn = document.createElement('button');
   btn.id = 'addons-btn';
   btn.type = 'button';
+  btn.className = 'g-btn g-btn-steel';
   btn.setAttribute('aria-label', 'Open Hauler Addons Shop');
   btn.style.cssText = [
     'position:fixed',
     'bottom:calc(20px + env(safe-area-inset-bottom, 0px))',
     'left:calc(16px + env(safe-area-inset-left, 0px))',
-    'height:46px',
-    'padding:0 13px',
-    'border-radius:12px',
-    'border:2px solid #f59e0b',
-    'background:rgba(15,23,42,0.88)',
+    'height:48px',
+    'padding:0 15px',
+    'border-color:#f59e0b',
     'color:#fde047',
-    'font-size:12px',
-    'font-weight:900',
-    'cursor:pointer',
+    'font-size:14px',
     'pointer-events:auto',
     'display:flex',
     'align-items:center',
-    'gap:6px',
-    'backdrop-filter:blur(4px)',
+    'gap:7px',
     'touch-action:none',
   ].join(';');
 
   const modal = document.createElement('div');
   modal.id = 'addons-modal';
-  modal.style.cssText = [
-    'position:fixed',
-    'inset:0',
-    'display:none',
-    'align-items:center',
-    'justify-content:center',
-    'background:rgba(2,6,23,0.74)',
-    'backdrop-filter:blur(6px)',
-    'pointer-events:auto',
-    'z-index:21',
-    'padding:16px',
-  ].join(';');
+  modal.className = 'g-modal-backdrop';
+  modal.style.zIndex = '21';
 
   const card = document.createElement('div');
-  card.style.cssText = [
-    'width:100%',
-    'max-width:390px',
-    'background:#0f172a',
-    'border:2px solid #f59e0b',
-    'border-radius:16px',
-    'padding:18px',
-    'color:#f8fafc',
-    'box-shadow:0 20px 50px rgba(0,0,0,0.65)',
-  ].join(';');
+  card.className = 'g-plate';
+  card.style.cssText = 'width:100%;max-width:400px;overflow:hidden;border-color:#f59e0b;';
 
   modal.appendChild(card);
   hudRoot.append(btn, modal);
@@ -85,23 +63,23 @@ export function initAddonsShop(
       const catColor = def.category === 'DURABILITY' ? '#38bdf8' : '#fb923c';
 
       const actionHtml = isMax
-        ? `<span style="color:#c084fc;font-weight:900;font-size:11px;padding:6px 10px;">MAX</span>`
-        : `<button type="button" data-buy-addon="${key}" ${canAfford ? '' : 'disabled'} style="background:${
-            canAfford ? '#22c55e' : 'rgba(148,163,184,0.16)'
-          };color:${canAfford ? '#052e16' : '#64748b'};border:none;border-radius:8px;padding:7px 11px;font-weight:900;font-size:11px;cursor:${
-            canAfford ? 'pointer' : 'not-allowed'
-          };white-space:nowrap;">$${cost.toLocaleString()}</button>`;
+        ? `<span class="g-display" style="color:#c084fc;font-size:12px;padding:6px 10px;">MAXED</span>`
+        : `<button type="button" data-buy-addon="${key}" ${canAfford ? '' : 'disabled'} class="g-btn ${
+            canAfford ? 'g-btn-green' : 'g-btn-steel'
+          }" style="padding:7px 12px;font-size:12px;opacity:${
+            canAfford ? '1' : '0.45'
+          };cursor:${canAfford ? 'pointer' : 'not-allowed'};white-space:nowrap;">$${cost.toLocaleString()}</button>`;
 
       return `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(30,41,59,0.8);border:1px solid rgba(148,163,184,0.2);border-radius:10px;padding:10px 12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:#0c1017;border:1px solid #334155;border-left:4px solid ${catColor};padding:10px 12px;">
           <div style="min-width:0;">
             <div style="display:flex;align-items:center;gap:6px;">
               <span style="font-size:15px;">${def.icon}</span>
-              <strong style="font-size:12.5px;">${def.name}</strong>
-              <span style="font-size:9px;font-weight:800;color:${catColor};background:rgba(255,255,255,0.06);padding:1px 5px;border-radius:4px;">${def.category}</span>
+              <strong style="font-size:12.5px;text-transform:uppercase;">${def.name}</strong>
+              <span style="font-size:9px;font-weight:900;color:${catColor};background:#1e293b;padding:1px 5px;border:1px solid #334155;">${def.category}</span>
             </div>
             <div style="font-size:10.5px;color:#94a3b8;margin-top:2px;">${def.desc}</div>
-            <div style="font-size:10px;color:#fde047;font-weight:700;margin-top:3px;">Level ${lvl}/${MAX_ADDON_LEVEL}</div>
+            <div style="font-size:10px;color:#fde047;font-weight:800;margin-top:3px;">TIER ${lvl}/${MAX_ADDON_LEVEL}</div>
           </div>
           ${actionHtml}
         </div>
@@ -109,15 +87,18 @@ export function initAddonsShop(
     }).join('');
 
     card.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <div>
-          <div style="font-size:16px;font-weight:900;color:#fde047;">🔧 HAULER ADDONS</div>
-          <div style="font-size:11px;color:#94a3b8;">Bolt-on Durability &amp; Strength · Cash: <strong style="color:#ffd166;">$${state.cash.toLocaleString()}</strong></div>
+      <div class="g-hazard-strip"></div>
+      <div style="padding:16px 18px 18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <div>
+            <div class="g-display" style="font-size:20px;color:#fde047;">🔧 GARAGE ADDONS</div>
+            <div style="font-size:11px;color:#94a3b8;">Bolt-on Rig Parts · Cash: <strong style="color:#fde047;">$${state.cash.toLocaleString()}</strong></div>
+          </div>
+          <button type="button" data-close-addons="1" class="g-btn g-btn-steel" style="width:34px;height:32px;font-size:14px;">✕</button>
         </div>
-        <button type="button" data-close-addons="1" style="background:rgba(148,163,184,0.18);color:#f8fafc;border:none;border-radius:8px;width:30px;height:30px;font-weight:900;cursor:pointer;">✕</button>
-      </div>
-      <div style="display:grid;gap:8px;">
-        ${rows}
+        <div style="display:grid;gap:8px;">
+          ${rows}
+        </div>
       </div>
     `;
   }
