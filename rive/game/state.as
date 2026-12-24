@@ -1,0 +1,94 @@
+// Port of the parts of ../../src/state.ts that the first zone needs.
+import {
+    CHAIN_BASE_CAPACITY, CHAIN_MAX_CAPACITY, CRUSHER_MULT_PER_LEVEL, MAGNET_BASE_RADIUS, MAGNET_GROWTH_RATE,
+    MAGNET_MAX_BONUS_RADIUS, TRUCK_ACCEL_GAIN, TRUCK_BASE_ACCEL, TRUCK_BASE_SPEED, TRUCK_SPEED_GAIN,
+    UPGRADE_CAP, UPGRADE_COST_GROWTH
+} from "./config";
+
+// Upgrades, in the order their pads stand from left to right.
+export const MAGNET: i32 = 0;
+export const CHAIN: i32 = 1;
+export const ENGINE: i32 = 2;
+export const CRUSHER: i32 = 3;
+
+const BASE_COSTS: f64[] = [35, 45, 30, 40];
+
+export class TruckTier {
+    constructor(
+        public name: string,
+        public requiredCrushes: f64,
+        public bodyScale: f64,
+        public hitchOffset: f64,
+        public bonusCapacity: i32,
+        public speedMultiplier: f64,
+        public color: u32
+    ) {}
+}
+
+export const TRUCK_TIERS: TruckTier[] = [
+    new TruckTier("SCOUT RIG", 0, 1, 24, 0, 1, 0xFFF59E0B),
+    new TruckTier("IRON HAULER", 20, 1.12, 27, 1, 1.08, 0xFFEA580C),
+    new TruckTier("MONSTER HAULER", 60, 1.24, 30, 2, 1.16, 0xFFDC2626),
+    new TruckTier("TITAN RIG", 130, 1.36, 33, 3, 1.24, 0xFFA855F7)
+];
+
+export class GameState {
+    cash: f64 = 0;
+    totalEarned: f64 = 0;
+    wrecksCrushed: f64 = 0;
+    /// Level of each upgrade, indexed by MAGNET, CHAIN, ENGINE and CRUSHER.
+    levels: i32[] = [1, 1, 1, 1];
+
+    tierIndex(): i32 {
+        for (let i = TRUCK_TIERS.length - 1; i > 0; i--) {
+            if (this.wrecksCrushed >= TRUCK_TIERS[i].requiredCrushes) { return i; }
+        }
+        return 0;
+    }
+
+    tier(): TruckTier { return TRUCK_TIERS[this.tierIndex()]; }
+
+    /// How far along the player is to the next truck, 0 to 1.
+    tierProgress(): f64 {
+        let index = this.tierIndex();
+        if (index + 1 >= TRUCK_TIERS.length) { return 1; }
+        let from = TRUCK_TIERS[index].requiredCrushes;
+        return (this.wrecksCrushed - from) / (TRUCK_TIERS[index + 1].requiredCrushes - from);
+    }
+
+    maxSpeed(): f64 {
+        return (TRUCK_BASE_SPEED + TRUCK_SPEED_GAIN * Math.pow(<f64>(this.levels[ENGINE] - 1), 0.82)) * this.tier().speedMultiplier;
+    }
+
+    accel(): f64 {
+        return TRUCK_BASE_ACCEL + TRUCK_ACCEL_GAIN * Math.pow(<f64>(this.levels[ENGINE] - 1), 0.85);
+    }
+
+    magnetRadius(): f64 {
+        return MAGNET_BASE_RADIUS + MAGNET_MAX_BONUS_RADIUS * (1 - Math.exp(-MAGNET_GROWTH_RATE * <f64>(this.levels[MAGNET] - 1)));
+    }
+
+    towCapacity(): i32 {
+        let level = this.levels[CHAIN] - 1;
+        let bonus = <i32>Math.floor(<f64>level * 0.55) + (level >= 1 ? 1 : 0);
+        return <i32>Math.min(<f64>CHAIN_MAX_CAPACITY, <f64>(CHAIN_BASE_CAPACITY + bonus)) + this.tier().bonusCapacity;
+    }
+
+    crusherMultiplier(): f64 { return 1 + <f64>(this.levels[CRUSHER] - 1) * CRUSHER_MULT_PER_LEVEL; }
+
+    upgradeCost(key: i32): f64 {
+        return Math.round(BASE_COSTS[key] * Math.pow(UPGRADE_COST_GROWTH, <f64>(this.levels[key] - 1)));
+    }
+
+    isCapped(key: i32): bool { return this.levels[key] >= UPGRADE_CAP; }
+
+    canAfford(key: i32): bool { return !this.isCapped(key) && this.cash >= this.upgradeCost(key); }
+
+    /// Buys one level if the player can afford it and the zone allows it.
+    tryUpgrade(key: i32): bool {
+        if (!this.canAfford(key)) { return false; }
+        this.cash -= this.upgradeCost(key);
+        this.levels[key] = this.levels[key] + 1;
+        return true;
+    }
+}

@@ -1,0 +1,194 @@
+// The fixed-step game: port of step() in ../../src/main.ts and of ../../src/world/pads.ts.
+// It draws nothing and plays nothing, so the tests can run it. Sounds to play wait in `sounds`.
+import {
+    CRUSHER_H, CRUSHER_W, CRUSHER_X, CRUSHER_Y, FIXED_DT, FULL_LOAD_BONUS, MEGA_HAUL_BONUS_PER_CAR, NITRO_CRUSH_REFILL,
+    NITRO_DRAG_REDUCTION, NITRO_DRAIN_PER_SEC, NITRO_PASSIVE_REFILL_PER_SEC, NITRO_SPEED_MULT, PAD_COOLDOWN_SEC,
+    PAD_PULSE_SEC, PAD_RADIUS, PAD_Y
+} from "./config";
+import { Wreck, collectWrecks, stepChain } from "./chain";
+import { ENGINE, GameState } from "./state";
+import { Truck, stepTruck } from "./truck";
+import { Vfx } from "./vfx";
+import { Zone } from "./zone";
+
+export const SFX_LOCK: i32 = 0;
+export const SFX_CRUSH: i32 = 1;
+export const SFX_UPGRADE: i32 = 2;
+export const SFX_NITRO: i32 = 3;
+
+/// An upgrade pad. Its place in `Sim.pads` is the upgrade it sells.
+export class Pad {
+    cooldown: f64 = 0;
+    pulse: f64 = 0;
+    constructor(public label: string, public color: u32, public x: f64) {}
+}
+
+/// Text that floats up from where something happened.
+export class Feedback {
+    life: f64;
+    constructor(public x: f64, public y: f64, public text: string, public color: u32, public maxLife: f64) {
+        this.life = maxLife;
+    }
+}
+
+export class Sim {
+    state: GameState = new GameState();
+    truck: Truck = new Truck(600, 600);
+    zone: Zone = new Zone();
+    vfx: Vfx = new Vfx();
+    chained: Wreck[] = [];
+    pads: Pad[] = [
+        new Pad("MAGNET", 0xFF38BDF8, 420), new Pad("CHAIN", 0xFFF59E0B, 540),
+        new Pad("ENGINE", 0xFF2ECC71, 660), new Pad("CRUSHER", 0xFFFB7185, 780)
+    ];
+    feedbacks: Feedback[] = [];
+    /// Sounds started since the owner last emptied this.
+    sounds: i32[] = [];
+    /// Nitro left, 0 to 1.
+    nitro: f64 = 1;
+    boosting: bool = false;
+    shakeTime: f64 = 0;
+    shakeSize: f64 = 0;
+    private time: f64 = 0;
+    private flameTimer: f64 = 0;
+    private wasInCrusher: bool = false;
+
+    step(moveX: f64, moveY: f64, wantsBoost: bool): void {
+        let dt = FIXED_DT;
+        this.time += dt;
+        let truck = this.truck;
+        let state = this.state;
+        let scale = state.tier().bodyScale;
+        truck.hitchOffset = state.tier().hitchOffset;
+
+        this.stepNitro(wantsBoost && Math.hypot(moveX, moveY) > 0.1 && this.nitro > 0.02, scale, dt);
+
+        let weight: f64 = 0;
+        for (let i = 0; i < this.chained.length; i++) { weight += this.chained[i].type().weight; }
+        stepTruck(truck, moveX, moveY, dt, state.maxSpeed(), state.accel(), state.levels[ENGINE] - 1, weight,
+            this.boosting ? NITRO_SPEED_MULT : 1, this.boosting ? NITRO_DRAG_REDUCTION : 1);
+
+        let magnet = state.magnetRadius();
+        this.zone.update(truck.x, truck.y, magnet + truck.radius, dt);
+
+        let before = this.chained.length;
+        collectWrecks(truck, this.zone.wrecks, magnet, state.towCapacity(), this.chained);
+        if (this.chained.length > before) { this.sounds.push(SFX_LOCK); }
+        for (let i = before; i < this.chained.length; i++) { this.vfx.lockSparks(this.chained[i].x, this.chained[i].y); }
+        stepChain(truck, this.chained, dt, this.time);
+
+        this.vfx.update(truck.x, truck.y, truck.speed(), truck.angle, scale, dt);
+        this.stepFeedbacks(dt);
+        this.stepCrusher();
+        this.stepPads(dt);
+    }
+
+    private stepNitro(boost: bool, scale: f64, dt: f64): void {
+        if (boost) {
+            this.nitro = Math.max(0, this.nitro - NITRO_DRAIN_PER_SEC * dt);
+            if (!this.boosting) { this.sounds.push(SFX_NITRO); }
+            this.flameTimer -= dt;
+            if (this.flameTimer <= 0) {
+                this.flameTimer = 0.04;
+                this.vfx.nitroFlame(this.truck.x, this.truck.y, this.truck.angle, scale);
+            }
+        } else {
+            this.nitro = Math.min(1, this.nitro + NITRO_PASSIVE_REFILL_PER_SEC * dt);
+        }
+        this.boosting = boost;
+    }
+
+    private stepFeedbacks(dt: f64): void {
+        for (let i = this.feedbacks.length - 1; i >= 0; i--) {
+            let feedback = this.feedbacks[i];
+            feedback.y -= 42 * dt;
+            feedback.life -= dt;
+            if (feedback.life <= 0) { this.feedbacks.splice(i, 1); }
+        }
+    }
+
+    /// Pays for the chain when the truck drives in, not while it stands there.
+    private stepCrusher(): void {
+        let x = this.truck.x;
+        let y = this.truck.y;
+        let inside = x >= CRUSHER_X && x <= CRUSHER_X + CRUSHER_W && y >= CRUSHER_Y && y <= CRUSHER_Y + CRUSHER_H;
+        let entered = inside && !this.wasInCrusher;
+        this.wasInCrusher = inside;
+        let count = this.chained.length;
+        if (!entered || count == 0) { return; }
+
+        let state = this.state;
+        let fullLoad = count >= state.towCapacity();
+        let combo = 1 + <f64>(count - 1) * MEGA_HAUL_BONUS_PER_CAR + (fullLoad ? FULL_LOAD_BONUS : 0);
+        let value: f64 = 0;
+        let colors: u32[] = [];
+        for (let i = 0; i < count; i++) {
+            let wreck = this.chained[i];
+            value += wreck.type().value;
+            colors.push(wreck.type().color);
+            this.zone.wrecks.splice(this.zone.wrecks.indexOf(wreck), 1);
+            this.zone.queueRespawn();
+        }
+        this.chained.length = 0;
+
+        let payout = Math.round(value * state.crusherMultiplier() * combo);
+        let tierBefore = state.tierIndex();
+        state.cash += payout;
+        state.totalEarned += payout;
+        state.wrecksCrushed += <f64>count;
+        this.nitro = Math.min(1, this.nitro + <f64>count * NITRO_CRUSH_REFILL);
+        this.sounds.push(SFX_CRUSH);
+
+        let dropX = CRUSHER_X + CRUSHER_W / 2;
+        this.vfx.crushBurst(dropX, CRUSHER_Y + CRUSHER_H / 2, colors);
+        this.shake(Math.min(9, 5 + <f64>count), 0.22);
+        this.feedbacks.push(new Feedback(dropX, CRUSHER_Y, "+" + money(payout), 0xFFFFD166, 1));
+        if (count >= 2) {
+            this.feedbacks.push(new Feedback(dropX, CRUSHER_Y - 22,
+                (fullLoad ? "FULL LOAD ×" : "MEGA HAUL ×") + twoDecimals(combo) + "!", fullLoad ? 0xFF38BDF8 : 0xFFFB923C, 1.15));
+        }
+        if (state.tierIndex() > tierBefore) {
+            let tier = state.tier();
+            this.vfx.upgradeBurst(x, y, tier.color);
+            this.feedbacks.push(new Feedback(x, y - 44, "NEW TRUCK: " + tier.name + "!", tier.color, 1.8));
+        }
+    }
+
+    private stepPads(dt: f64): void {
+        for (let key = 0; key < this.pads.length; key++) {
+            let pad = this.pads[key];
+            pad.cooldown = Math.max(0, pad.cooldown - dt);
+            pad.pulse = Math.max(0, pad.pulse - dt / PAD_PULSE_SEC);
+            if (pad.cooldown > 0 || Math.hypot(this.truck.x - pad.x, this.truck.y - PAD_Y) > PAD_RADIUS + this.truck.radius * 0.4) { continue; }
+            if (!this.state.tryUpgrade(key)) { continue; }
+            pad.cooldown = PAD_COOLDOWN_SEC;
+            pad.pulse = 1;
+            this.sounds.push(SFX_UPGRADE);
+            this.vfx.upgradeBurst(pad.x, PAD_Y, pad.color);
+            this.shake(3.5, 0.12);
+            this.feedbacks.push(new Feedback(pad.x, PAD_Y - PAD_RADIUS, pad.label + " LV." + this.state.levels[key].toString() + "!", pad.color, 0.95));
+        }
+    }
+
+    private shake(size: f64, seconds: f64): void {
+        this.shakeSize = Math.max(this.shakeTime > 0 ? this.shakeSize : 0, size);
+        this.shakeTime = Math.max(this.shakeTime, seconds);
+    }
+}
+
+/// "$12,345"
+export function money(value: f64): string {
+    let digits = (<i64>value).toString();
+    let out = "";
+    for (let i = 0; i < digits.length; i++) {
+        if (i > 0 && (digits.length - i) % 3 == 0) { out += ","; }
+        out += digits.charAt(i);
+    }
+    return "$" + out;
+}
+
+function twoDecimals(value: f64): string {
+    let cents = <i32>Math.round(value * 100);
+    let rest = cents % 100;
+    return (cents / 100).toString() + "." + (rest < 10 ? "0" : "") + rest.toString();
+}

@@ -1,0 +1,52 @@
+// Balance numbers copied from ../../src/config.ts. Change them there first, then
+// here, and run tools/golden.mjs so the tests follow.
+
+export const UPGRADE_ABSOLUTE_MAX_LEVEL: i32 = 12;
+/// Highest upgrade level in the Rusty Scrapyard, the only zone so far.
+export const UPGRADE_CAP: i32 = 4;
+export const UPGRADE_COST_GROWTH: f64 = 1.65;
+
+export const TRUCK_BASE_SPEED: f64 = 240;
+export const TRUCK_SPEED_GAIN: f64 = 24;
+export const TRUCK_BASE_ACCEL: f64 = 760;
+export const TRUCK_ACCEL_GAIN: f64 = 80;
+export const TRUCK_MIN_DRAG_FACTOR: f64 = 0.45;
+export const TRUCK_WEIGHT_DRAG_COEFF: f64 = 0.085;
+export const TRUCK_TORQUE_MITIGATION: f64 = 0.14;
+
+export const MAGNET_BASE_RADIUS: f64 = 85;
+export const MAGNET_MAX_BONUS_RADIUS: f64 = 110;
+export const MAGNET_GROWTH_RATE: f64 = 0.22;
+
+export const CHAIN_BASE_CAPACITY: i32 = 2;
+export const CHAIN_MAX_CAPACITY: i32 = 8;
+
+export const CRUSHER_MULT_PER_LEVEL: f64 = 0.28;
+export const PAD_COOLDOWN_SEC: f64 = 0.6;
+export const PAD_PULSE_SEC: f64 = 0.45;
+export const PAD_RADIUS: f64 = 44;
+export const PAD_Y: f64 = 740;
+
+export const ZONE_SIZE: f64 = 1200;
+export const WRECKS_PER_ZONE: i32 = 10;
+export const RESPAWN_DELAY_MIN_SEC: f64 = 2.5;
+export const RESPAWN_DELAY_MAX_SEC: f64 = 4;
+export const RESPAWN_SAFE_BUFFER: f64 = 90;
+
+export const CRUSHER_X: f64 = 430;
+export const CRUSHER_Y: f64 = 560;
+export const CRUSHER_W: f64 = 110;
+export const CRUSHER_H: f64 = 80;
+
+export const MEGA_HAUL_BONUS_PER_CAR: f64 = 0.15;
+export const FULL_LOAD_BONUS: f64 = 0.25;
+
+export const NITRO_SPEED_MULT: f64 = 1.45;
+export const NITRO_DRAG_REDUCTION: f64 = 0.5;
+export const NITRO_DRAIN_PER_SEC: f64 = 0.36;
+export const NITRO_PASSIVE_REFILL_PER_SEC: f64 = 0.06;
+export const NITRO_CRUSH_REFILL: f64 = 0.18;
+
+export const FIXED_DT: f64 = 1.0 / 60.0;
+export const MAX_FRAME_DT: f64 = 0.1;
+export const MAX_STEPS_PER_FRAME: i32 = 8;

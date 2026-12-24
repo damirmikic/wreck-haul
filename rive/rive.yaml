@@ -1,0 +1,6 @@
+name: scrap-hauler
+main: Main
+scripting: wasm
+logs:
+  file: build/rive.log
+  problems: build/problems.log
