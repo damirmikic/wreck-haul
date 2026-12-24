@@ -73,6 +73,7 @@ export class World {
     /// Takes a wreck out of the world and orders its replacement.
     crush(wreck: Wreck): void {
         this.wrecks.splice(this.wrecks.indexOf(wreck), 1);
+        wreck.gone = true;
         this.queueRespawn(wreck.zone());
     }
 

@@ -1,6 +1,6 @@
-// Port of the parts of ../../src/state.ts that the first zone needs.
+// Port of ../../src/state.ts.
 import {
-    CHAIN_BASE_CAPACITY, CHAIN_MAX_CAPACITY, CRUSHER_MULT_PER_LEVEL, MAGNET_BASE_RADIUS, MAGNET_GROWTH_RATE,
+    CHAIN_BASE_CAPACITY, CHAIN_MAX_CAPACITY, CRUSHER_MULT_PER_LEVEL, DRONE_COSTS, MAGNET_BASE_RADIUS, MAGNET_GROWTH_RATE,
     MAGNET_MAX_BONUS_RADIUS, NITRO_DRAIN_PER_SEC, NITRO_PASSIVE_REFILL_PER_SEC, TRUCK_ACCEL_GAIN, TRUCK_BASE_ACCEL, TRUCK_BASE_SPEED, TRUCK_SPEED_GAIN,
     UPGRADE_CAP_BY_ZONE, UPGRADE_COST_GROWTH
 } from "./config";
@@ -50,6 +50,7 @@ export class GameState {
     unlockedZones: i32 = 1;
     /// Progress towards the next gate, 0 to 1.
     zoneProgress: f64 = 0;
+    helperDrones: i32 = 0;
     muted: bool = false;
 
     tierIndex(): i32 {
@@ -121,6 +122,14 @@ export class GameState {
         if (this.zoneProgress < 1 || this.totalEarned < next.unlockCost) { return false; }
         this.unlockedZones++;
         this.zoneProgress = this.unlockedZones >= ZONES.length ? 1 : 0;
+        return true;
+    }
+
+    canAffordDrone(): bool { return this.helperDrones < DRONE_COSTS.length && this.cash >= DRONE_COSTS[this.helperDrones]; }
+
+    tryBuyDrone(): bool {
+        if (!this.canAffordDrone()) { return false; }
+        this.cash -= DRONE_COSTS[this.helperDrones++];
         return true;
     }
 

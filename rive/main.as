@@ -6,7 +6,7 @@ import { Context, Layout } from "rive/host";
 import { Renderer } from "rive/renderer";
 import { Ring } from "rive/shared";
 import {
-    Pose, drawChain, drawCrusher, drawDizzy, drawMagnetRing, drawPad, drawParticles, drawRival, drawTireMarks, drawTruck,
+    Pose, drawChain, drawCrusher, drawDizzy, drawDrone, drawDronePad, drawMagnetRing, drawPad, drawParticles, drawRival, drawTireMarks, drawTruck,
     drawWayfinder, drawWreck
 } from "./game/art";
 import { Wreck } from "./game/chain";
@@ -206,7 +206,7 @@ export class Main extends Layout {
     }
 
     private wreckPose(wreck: Wreck): Pose {
-        if (!wreck.chained && !wreck.rival) { return new Pose(wreck.x, wreck.y, wreck.angle); }
+        if (wreck.isFree()) { return new Pose(wreck.x, wreck.y, wreck.angle); }
         return this.poseBetween(wreck.prevX, wreck.prevY, wreck.prevAngle, wreck.x, wreck.y, wreck.angle);
     }
 
@@ -259,6 +259,7 @@ export class Main extends Layout {
         let drops = dropOffs(sim.state.unlockedZones);
         for (let i = 0; i < drops.length; i++) { drawCrusher(pen, drops[i], sim.vfx.slam, sim.chained.length > 0, this.time); }
         for (let key = 0; key < sim.pads.length; key++) { drawPad(pen, sim.pads[key], key, sim.state, this.time); }
+        if (sim.state.unlockedZones >= 2) { drawDronePad(pen, sim.dronePad, sim.state, this.time); }
 
         let pose = this.truckPose();
         let tier = sim.state.tier();
@@ -267,6 +268,12 @@ export class Main extends Layout {
         for (let i = 0; i < sim.chained.length; i++) { links.push(this.wreckPose(sim.chained[i])); }
         drawChain(pen, pose.x - Math.cos(pose.angle) * tier.hitchOffset, pose.y - Math.sin(pose.angle) * tier.hitchOffset, links);
         for (let i = 0; i < sim.world.wrecks.length; i++) { drawWreck(pen, sim.world.wrecks[i], this.wreckPose(sim.world.wrecks[i])); }
+        for (let i = 0; i < sim.drones.length; i++) {
+            let drone = sim.drones[i];
+            let carried = drone.carried;
+            drawDrone(pen, drone, this.poseBetween(drone.prevX, drone.prevY, drone.prevAngle, drone.x, drone.y, drone.angle),
+                carried == null ? null : this.wreckPose(carried), this.time);
+        }
         for (let i = 0; i < sim.rivals.length; i++) {
             let carried: Pose[] = [];
             for (let c = 0; c < sim.rivals[i].carried.length; c++) { carried.push(this.wreckPose(sim.rivals[i].carried[c])); }
@@ -307,7 +314,7 @@ export class Main extends Layout {
         let nearestDistance: f64 = Infinity;
         for (let i = 0; i < sim.world.wrecks.length; i++) {
             let wreck = sim.world.wrecks[i];
-            if (wreck.rival) { continue; }
+            if (!wreck.isFree()) { continue; }
             let distance = Math.hypot(wreck.x - truck.x, wreck.y - truck.y);
             if (distance < nearestDistance) {
                 nearestDistance = distance;

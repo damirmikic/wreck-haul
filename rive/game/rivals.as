@@ -200,7 +200,7 @@ function nearestFree(rival: Rival, world: World): Wreck? {
     let bestDistance: f64 = Infinity;
     for (let i = 0; i < world.wrecks.length; i++) {
         let wreck = world.wrecks[i];
-        if (wreck.chained || wreck.rival) { continue; }
+        if (!wreck.isFree()) { continue; }
         let distance = Math.hypot(wreck.x - rival.x, wreck.y - rival.y);
         if (distance < bestDistance) {
             bestDistance = distance;

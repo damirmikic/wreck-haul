@@ -57,3 +57,8 @@ export const NITRO_CRUSH_REFILL: f64 = 0.18;
 export const FIXED_DT: f64 = 1.0 / 60.0;
 export const MAX_FRAME_DT: f64 = 0.1;
 export const MAX_STEPS_PER_FRAME: i32 = 8;
+
+export const DRONE_COSTS: f64[] = [8000, 32000, 95000];
+export const DRONE_PAD_X: f64 = 740;
+export const DRONE_PAD_Y: f64 = 590;
+export const DRONE_PAD_COOLDOWN_SEC: f64 = 0.8;

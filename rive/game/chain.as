@@ -47,6 +47,15 @@ export class Wreck {
         this.prevAngle = angle;
     }
 
+    /// Held by a helper drone.
+    drone: bool = false;
+    /// Worth more, and only there for a while.
+    golden: bool = false;
+    /// Taken out of the world, so whoever still holds it lets go.
+    gone: bool = false;
+
+    isFree(): bool { return !this.chained && !this.rival && !this.drone; }
+
     /// The zone it belongs to, counted from 0.
     zone(): i32 { return this.kind / 2; }
 

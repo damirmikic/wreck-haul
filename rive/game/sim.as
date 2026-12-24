@@ -1,11 +1,12 @@
 // The fixed-step game: port of step() in ../../src/main.ts and of ../../src/world/pads.ts.
 // It draws nothing and plays nothing, so the tests can run it. Sounds to play wait in `sounds`.
 import {
-    FIXED_DT, FULL_LOAD_BONUS, MEGA_HAUL_BONUS_PER_CAR, NITRO_CRUSH_REFILL,
+    DRONE_PAD_COOLDOWN_SEC, DRONE_PAD_X, DRONE_PAD_Y, FIXED_DT, FULL_LOAD_BONUS, MEGA_HAUL_BONUS_PER_CAR, NITRO_CRUSH_REFILL,
     NITRO_DRAG_REDUCTION, NITRO_SPEED_MULT, PAD_COOLDOWN_SEC,
     PAD_PULSE_SEC, PAD_RADIUS, PAD_Y, SPEED_STRIP_MULT, ZONE_SIZE
 } from "./config";
 import { Wreck, collectWrecks, stepChain } from "./chain";
+import { Delivery, Drone, createDrones, newDrone, updateDrones } from "./drones";
 import { Rival, RivalEvents, syncRivals, updateRivals } from "./rivals";
 import { ENGINE, GameState, WINCH } from "./state";
 import { Truck, stepTruck } from "./truck";
@@ -26,11 +27,26 @@ const HIT_STOP_SEC: f64 = 0.045;
 const BUMP_SOUND_GAP_SEC: f64 = 0.22;
 const EXTRA_INVULNERABLE_SEC: f64 = 1.1;
 
-/// An upgrade pad. Its place in `Sim.pads` is the upgrade it sells.
+/// A place on the ground that sells something. An upgrade pad's place in `Sim.pads` is the upgrade it sells.
 export class Pad {
     cooldown: f64 = 0;
     pulse: f64 = 0;
-    constructor(public label: string, public color: u32, public x: f64) {}
+    constructor(public label: string, public color: u32, public x: f64, public y: f64 = PAD_Y, public radius: f64 = PAD_RADIUS) {}
+
+    advance(dt: f64): void {
+        this.cooldown = Math.max(0, this.cooldown - dt);
+        this.pulse = Math.max(0, this.pulse - dt / PAD_PULSE_SEC);
+    }
+
+    /// Whether the truck stands on it, counting this much of the truck's radius.
+    under(truck: Truck, share: f64): bool {
+        return Math.hypot(truck.x - this.x, truck.y - this.y) <= this.radius + truck.radius * share;
+    }
+
+    use(cooldown: f64): void {
+        this.cooldown = cooldown;
+        this.pulse = 1;
+    }
 }
 
 /// Text that floats up from where something happened.
@@ -48,10 +64,12 @@ export class Sim extends RivalEvents {
     vfx: Vfx = new Vfx();
     chained: Wreck[] = [];
     rivals: Rival[] = [];
+    drones: Drone[] = [];
     pads: Pad[] = [
         new Pad("MAGNET", 0xFF38BDF8, 420), new Pad("CHAIN", 0xFFF59E0B, 540),
         new Pad("ENGINE", 0xFF2ECC71, 660), new Pad("CRUSHER", 0xFFFB7185, 780)
     ];
+    dronePad: Pad = new Pad("AI DRONE", 0xFF22D3EE, DRONE_PAD_X, DRONE_PAD_Y);
     feedbacks: Feedback[] = [];
     /// Sounds started since the owner last emptied this.
     sounds: i32[] = [];
@@ -82,9 +100,17 @@ export class Sim extends RivalEvents {
             this.world = new World(zones);
             this.chained.length = 0;
             this.rivals.length = 0;
+            this.drones.length = 0;
         }
         this.world.openUpTo(zones);
         syncRivals(this.rivals, zones);
+        if (this.drones.length != this.state.helperDrones) {
+            for (let i = 0; i < this.drones.length; i++) {
+                let carried = this.drones[i].carried;
+                if (carried != null) { carried.drone = false; }
+            }
+            this.drones = createDrones(this.state.helperDrones);
+        }
     }
 
     step(moveX: f64, moveY: f64, wantsBoost: bool): void {
@@ -124,6 +150,8 @@ export class Sim extends RivalEvents {
         this.invulnerable = Math.max(0, this.invulnerable - dt);
 
         this.vfx.update(truck.x, truck.y, truck.speed(), truck.angle, scale, dt);
+        let deliveries = updateDrones(this.drones, this.world, state.unlockedZones, dt);
+        for (let i = 0; i < deliveries.length; i++) { this.droneDelivered(deliveries[i]); }
         updateRivals(this.rivals, truck, this.chained, this.world, state, this.boosting, this.invulnerable, dt, this);
         this.stepFeedbacks(dt);
         this.stepDropOffs();
@@ -180,10 +208,7 @@ export class Sim extends RivalEvents {
         this.chained.length = 0;
 
         let payout = Math.round(value * state.crusherMultiplier() * combo);
-        let tierBefore = state.tierIndex();
-        state.cash += payout;
-        state.totalEarned += payout;
-        state.wrecksCrushed += <f64>count;
+        this.earn(payout);
         this.nitro = Math.min(1, this.nitro + <f64>count * NITRO_CRUSH_REFILL);
         this.sounds.push(SFX_CRUSH);
 
@@ -195,7 +220,32 @@ export class Sim extends RivalEvents {
             this.feedbacks.push(new Feedback(dropX, drop.y - 22,
                 (fullLoad ? "FULL LOAD ×" : "MEGA HAUL ×") + twoDecimals(combo) + "!", fullLoad ? 0xFF38BDF8 : 0xFFFB923C, 1.15));
         }
-        this.advanceGate(count, dropX, drop.y - 46);
+        this.countCrushed(count, dropX, drop.y - 46);
+    }
+
+    private droneDelivered(delivery: Delivery): void {
+        let wreck = delivery.wreck;
+        let x = delivery.drop.centerX;
+        let y = delivery.drop.centerY;
+        let payout = Math.round(wreck.type().value * this.state.crusherMultiplier());
+        this.world.crush(wreck);
+        this.earn(payout);
+        this.vfx.crushBurst(x, y, [wreck.type().color]);
+        this.feedbacks.push(new Feedback(x, y - 28, "+" + money(payout) + " (DRONE)", 0xFF22D3EE, 0.8));
+        this.countCrushed(1, x, delivery.drop.y - 46);
+    }
+
+    private earn(payout: f64): void {
+        this.state.cash += payout;
+        this.state.totalEarned += payout;
+    }
+
+    /// Counts crushed wrecks towards the next truck and the next gate.
+    private countCrushed(count: i32, x: f64, y: f64): void {
+        let state = this.state;
+        let tierBefore = state.tierIndex();
+        state.wrecksCrushed += <f64>count;
+        this.advanceGate(count, x, y);
         if (state.tierIndex() > tierBefore) {
             let tier = state.tier();
             this.vfx.upgradeBurst(this.truck.x, this.truck.y, tier.color);
@@ -216,17 +266,27 @@ export class Sim extends RivalEvents {
     private stepPads(dt: f64): void {
         for (let key = 0; key < this.pads.length; key++) {
             let pad = this.pads[key];
-            pad.cooldown = Math.max(0, pad.cooldown - dt);
-            pad.pulse = Math.max(0, pad.pulse - dt / PAD_PULSE_SEC);
-            if (pad.cooldown > 0 || Math.hypot(this.truck.x - pad.x, this.truck.y - PAD_Y) > PAD_RADIUS + this.truck.radius * 0.4) { continue; }
-            if (!this.state.tryUpgrade(key)) { continue; }
-            pad.cooldown = PAD_COOLDOWN_SEC;
-            pad.pulse = 1;
+            pad.advance(dt);
+            if (pad.cooldown > 0 || !pad.under(this.truck, 0.4) || !this.state.tryUpgrade(key)) { continue; }
+            pad.use(PAD_COOLDOWN_SEC);
             this.sounds.push(SFX_UPGRADE);
             this.vfx.upgradeBurst(pad.x, PAD_Y, pad.color);
             this.shake(3.5, 0.12);
             this.feedbacks.push(new Feedback(pad.x, PAD_Y - PAD_RADIUS, pad.label + " LV." + this.state.levels[key].toString() + "!", pad.color, 0.95));
         }
+        this.stepDronePad(dt);
+    }
+
+    private stepDronePad(dt: f64): void {
+        let pad = this.dronePad;
+        pad.advance(dt);
+        if (this.state.unlockedZones < 2 || pad.cooldown > 0 || !pad.under(this.truck, 0.4) || !this.state.tryBuyDrone()) { return; }
+        pad.use(DRONE_PAD_COOLDOWN_SEC);
+        this.drones.push(newDrone(this.drones.length));
+        this.sounds.push(SFX_UNLOCK);
+        this.vfx.upgradeBurst(pad.x, pad.y, pad.color);
+        this.shake(4, 0.14);
+        this.feedbacks.push(new Feedback(pad.x, pad.y - pad.radius, "DRONE #" + this.drones.length.toString() + " DEPLOYED!", pad.color, 1.25));
     }
 
     // ---- What the rivals do ----

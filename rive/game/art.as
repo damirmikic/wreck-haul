@@ -1,10 +1,11 @@
 // Port of the scrapyard's drawings in ../../src/world/art.ts.
 import { Gradient, GradientStop, Paint } from "rive/paint";
-import { CRUSHER_H, CRUSHER_W, PAD_COOLDOWN_SEC, PAD_RADIUS, PAD_Y, UPGRADE_ABSOLUTE_MAX_LEVEL } from "./config";
+import { CRUSHER_H, CRUSHER_W, DRONE_COSTS, PAD_COOLDOWN_SEC, PAD_RADIUS, PAD_Y, UPGRADE_ABSOLUTE_MAX_LEVEL } from "./config";
 import { BUS, CONTAINER, FORKLIFT, HUMVEE, MUSCLE, PICKUP, SEDAN, TANK, Wreck } from "./chain";
+import { Drone } from "./drones";
 import { Pen, arc, box, fade, shape, xy } from "./pen";
 import { Rival } from "./rivals";
-import { Pad } from "./sim";
+import { Pad, money } from "./sim";
 import { CHAIN, ENGINE, GameState, MAGNET, TruckTier } from "./state";
 import { DropOff } from "./world";
 import { COIN, DEBRIS, SHOCKWAVE_SEC, SMOKE, Vfx } from "./vfx";
@@ -121,6 +122,41 @@ export function drawPad(pen: Pen, pad: Pad, key: i32, state: GameState, time: f6
     pen.text("Lv." + state.levels[key].toString() + "/" + state.upgradeCap().toString(), x, y + 10, 9.5, 700, pad.color);
     let price = maxed ? "MAX" : capped ? "Z" + (state.unlockedZones + 1).toString() + " CAP" : "$" + (<i32>state.upgradeCost(key)).toString();
     pen.text(price, x, y + 23, 11, 800, maxed ? 0xFFC084FC : affordable ? 0xFFFFD166 : 0xFF94A3B8);
+}
+
+export function drawDronePad(pen: Pen, pad: Pad, state: GameState, time: f64): void {
+    let x = pad.x;
+    let y = pad.y;
+    let maxed = state.helperDrones >= DRONE_COSTS.length;
+    let affordable = state.canAffordDrone();
+    if (pad.pulse > 0) { pen.strokeCircle(x, y, pad.radius + (1 - pad.pulse) * 28, fade(pad.color, pad.pulse), 4); }
+    if (affordable) {
+        let glow = 0.5 + 0.5 * Math.sin(time * 5.5);
+        pen.strokeCircle(x, y, pad.radius + 5 + glow * 3, fade(pad.color, 0.24 + glow * 0.28), 3);
+    }
+    pen.circle(x, y, pad.radius, 0xFF0F172A);
+    pen.strokeCircle(x, y, pad.radius, affordable ? pad.color : maxed ? 0xFFA855F7 : 0xFF475569, affordable ? 3.5 : 2);
+    pen.rect(x - 8, y - 24, 16, 10, affordable ? pad.color : 0xFF94A3B8);
+    pen.circle(x, y - 19, 2.5, 0xFFFDE047);
+    pen.text(pad.label, x, y - 3, 9, 800, 0xFFF8FAFC);
+    pen.text(state.helperDrones.toString() + "/" + DRONE_COSTS.length.toString(), x, y + 9, 9.5, 700, pad.color);
+    pen.text(maxed ? "MAX" : money(DRONE_COSTS[state.helperDrones]), x, y + 22, 10.5, 800,
+        maxed ? 0xFFC084FC : affordable ? 0xFFFFD166 : 0xFF94A3B8);
+}
+
+export function drawDrone(pen: Pen, drone: Drone, pose: Pose, carried: Pose?, time: f64): void {
+    if (carried != null) { dashedLine(pen, pose.x, pose.y, carried.x, carried.y, 6, 4, fade(0xFF22D3EE, 0.78), 3); }
+    pen.push(pose.x, pose.y, pose.angle);
+    pen.rect(-12, -8, 28, 20, fade(0xFF000000, 0.35));
+    pen.rect(-11, -11, 8, 4, 0xFF0F172A);
+    pen.rect(3, -11, 8, 4, 0xFF0F172A);
+    pen.rect(-11, 7, 8, 4, 0xFF0F172A);
+    pen.rect(3, 7, 8, 4, 0xFF0F172A);
+    pen.rect(-13, -9, 26, 18, 0xFF0891B2);
+    pen.rect(-9, -6, 18, 12, 0xFF22D3EE);
+    pen.circle(2, 0, 3.5, Math.sin(time * 14 + <f64>drone.id) > 0 ? 0xFFFDE047 : 0xFFF8FAFC);
+    pen.strokeRect(-13, -9, 26, 18, 0xFF0F172A, 1.6);
+    pen.pop();
 }
 
 export function drawChain(pen: Pen, hitchX: f64, hitchY: f64, chained: Pose[]): void {
