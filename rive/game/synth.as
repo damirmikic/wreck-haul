@@ -1,7 +1,7 @@
 // Port of ../../src/audio/sfx.ts: every sound is generated, there are no audio files.
 import { AudioProcessor } from "rive/audio";
 import { Ring } from "rive/shared";
-import { SFX_BUMP, SFX_CRASH, SFX_CRUSH, SFX_LOCK, SFX_NITRO, SFX_RAM_LOST, SFX_RAM_WON } from "./sim";
+import { SFX_BUMP, SFX_CRASH, SFX_CRUSH, SFX_LOCK, SFX_NITRO, SFX_RAM_LOST, SFX_RAM_WON, SFX_UNLOCK } from "./sim";
 
 const SINE: i32 = 0;
 const SQUARE: i32 = 1;
@@ -52,9 +52,14 @@ export function recipe(sound: i32): Note[] {
         let won = sound == SFX_RAM_WON;
         return [note(TRIANGLE, 125, 34, 0.16, 0.22, 0.18, 0.19), note(SQUARE, won ? 540 : 210, won ? 820 : 95, 0.14, 0.1, 0.16, 0.17)];
     }
-    let chord: f64[] = [440, 554.37, 659.25];
+    if (sound == SFX_UNLOCK) { return arpeggio([392, 493.88, 587.33, 783.99], 0.065, 0.11, 0.28, 0.3); }
+    return arpeggio([440, 554.37, 659.25], 0.045, 0.1, 0.12, 0.13);
+}
+
+/// Notes that start one after another, `gap` seconds apart.
+function arpeggio(pitches: f64[], gap: f64, gain: f64, fade: f64, length: f64): Note[] {
     let notes: Note[] = [];
-    for (let i = 0; i < 3; i++) { notes.push(note(TRIANGLE, chord[i], chord[i], 0, 0.1, 0.12, 0.13, <f64>i * 0.045)); }
+    for (let i = 0; i < pitches.length; i++) { notes.push(note(TRIANGLE, pitches[i], pitches[i], 0, gain, fade, length, <f64>i * gap)); }
     return notes;
 }
 

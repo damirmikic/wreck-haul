@@ -2,8 +2,9 @@
 import {
     CHAIN_BASE_CAPACITY, CHAIN_MAX_CAPACITY, CRUSHER_MULT_PER_LEVEL, MAGNET_BASE_RADIUS, MAGNET_GROWTH_RATE,
     MAGNET_MAX_BONUS_RADIUS, NITRO_DRAIN_PER_SEC, NITRO_PASSIVE_REFILL_PER_SEC, TRUCK_ACCEL_GAIN, TRUCK_BASE_ACCEL, TRUCK_BASE_SPEED, TRUCK_SPEED_GAIN,
-    UPGRADE_CAP, UPGRADE_COST_GROWTH
+    UPGRADE_CAP_BY_ZONE, UPGRADE_COST_GROWTH
 } from "./config";
+import { ZONES } from "./world";
 
 // Upgrades, in the order their pads stand from left to right.
 export const MAGNET: i32 = 0;
@@ -47,6 +48,8 @@ export class GameState {
     /// Level of each addon, indexed by ARMOR, BULLBAR, WINCH and TURBO.
     addons: i32[] = [0, 0, 0, 0];
     unlockedZones: i32 = 1;
+    /// Progress towards the next gate, 0 to 1.
+    zoneProgress: f64 = 0;
     muted: bool = false;
 
     tierIndex(): i32 {
@@ -103,7 +106,23 @@ export class GameState {
         return Math.round(BASE_COSTS[key] * Math.pow(UPGRADE_COST_GROWTH, <f64>(this.levels[key] - 1)));
     }
 
-    isCapped(key: i32): bool { return this.levels[key] >= UPGRADE_CAP; }
+    isCapped(key: i32): bool { return this.levels[key] >= this.upgradeCap(); }
+
+    upgradeCap(): i32 { return UPGRADE_CAP_BY_ZONE[this.unlockedZones - 1]; }
+
+    /// Counts crushed wrecks towards the next gate. True if that opened it; a gate also needs its cash earned.
+    advanceGate(crushed: i32): bool {
+        if (this.unlockedZones >= ZONES.length) {
+            this.zoneProgress = 1;
+            return false;
+        }
+        let next = ZONES[this.unlockedZones];
+        this.zoneProgress = Math.min(1, this.zoneProgress + <f64>crushed * (1 / next.crushesToUnlock));
+        if (this.zoneProgress < 1 || this.totalEarned < next.unlockCost) { return false; }
+        this.unlockedZones++;
+        this.zoneProgress = this.unlockedZones >= ZONES.length ? 1 : 0;
+        return true;
+    }
 
     canAfford(key: i32): bool { return !this.isCapped(key) && this.cash >= this.upgradeCost(key); }
 

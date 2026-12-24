@@ -10,7 +10,7 @@ import {
     drawWayfinder, drawWreck
 } from "./game/art";
 import { Wreck } from "./game/chain";
-import { CRUSHER_H, CRUSHER_W, CRUSHER_X, CRUSHER_Y, FIXED_DT, MAX_FRAME_DT, MAX_STEPS_PER_FRAME, ZONE_SIZE } from "./game/config";
+import { FIXED_DT, MAX_FRAME_DT, MAX_STEPS_PER_FRAME, ZONE_SIZE } from "./game/config";
 import { Ground } from "./game/ground";
 import { Rival } from "./game/rivals";
 import { Hud } from "./game/hud";
@@ -21,6 +21,7 @@ import { SAVE_FIELDS, readSave, writeSave } from "./game/save";
 import { Sim } from "./game/sim";
 import { BASS_INTERVAL_SEC, Note, Synth, bassNote, recipe } from "./game/synth";
 import { angleDelta } from "./game/truck";
+import { ZONES, dropOffs, nearestDropOff } from "./game/world";
 
 export class Main extends Layout {
     private context: Context? = null;
@@ -41,7 +42,9 @@ export class Main extends Layout {
     private cameraY: f64 = 600;
 
     private saveSlots: PropertyNumber[] = [];
-    private saved: f64[] = [];
+    /// What the view model held after the last write. It may keep fewer digits than the game does.
+    private stored: f64[] = [];
+    private written: f64[] = [];
 
     private notes: Ring<Note> = Ring.create<Note>(8192);
     private audio: AudioHandle? = null;
@@ -54,7 +57,8 @@ export class Main extends Layout {
         let viewModel = context.viewModel();
         if (viewModel == null) { return true; }
         this.saveSlots = [];
-        this.saved = writeSave(this.sim.state);
+        this.written = writeSave(this.sim.state);
+        this.stored = this.written.slice();
         for (let i = 0; i < SAVE_FIELDS.length; i++) {
             let slot = viewModel.getNumber(SAVE_FIELDS[i]);
             if (slot != null) { this.saveSlots.push(slot); }
@@ -106,17 +110,22 @@ export class Main extends Layout {
         let values: f64[] = [];
         for (let i = 0; i < this.saveSlots.length; i++) {
             values.push(this.saveSlots[i].value);
-            if (values[i] != this.saved[i]) { changed = true; }
+            if (values[i] != this.stored[i]) { changed = true; }
         }
-        if (changed) { readSave(this.sim.state, values); }
+        if (!changed) { return; }
+        readSave(this.sim.state, values);
+        this.sim.restore();
     }
 
     private storeSave(): void {
         if (this.saveSlots.length != SAVE_FIELDS.length) { return; }
-        this.saved = writeSave(this.sim.state);
+        let values = writeSave(this.sim.state);
         for (let i = 0; i < this.saveSlots.length; i++) {
-            if (this.saveSlots[i].value != this.saved[i]) { this.saveSlots[i].value = this.saved[i]; }
+            let slot = this.saveSlots[i];
+            if (values[i] != this.written[i] || slot.value != this.stored[i]) { slot.value = values[i]; }
+            this.stored[i] = slot.value;
         }
+        this.written = values;
     }
 
     // ---- Sound ----
@@ -208,8 +217,17 @@ export class Main extends Layout {
     private followTruck(dt: f64): void {
         let pose = this.truckPose();
         let follow = 1 - Math.exp(-8 * dt);
-        this.cameraX += (keepInYard(pose.x, this.width) - this.cameraX) * follow;
-        this.cameraY += (keepInYard(pose.y, this.height) - this.cameraY) * follow;
+        this.cameraX += (keepInside(pose.x, this.width, this.worldRight()) - this.cameraX) * follow;
+        this.cameraY += (keepInside(pose.y, this.height, ZONE_SIZE) - this.cameraY) * follow;
+    }
+
+    /// How far right the camera may see: a little past the next gate.
+    private worldRight(): f64 {
+        return Math.min(<f64>ZONES.length * ZONE_SIZE, <f64>this.sim.state.unlockedZones * ZONE_SIZE + 140);
+    }
+
+    private zoneOfTruck(): i32 {
+        return max(0, min(this.sim.state.unlockedZones - 1, <i32>Math.floor(this.sim.truck.x / ZONE_SIZE)));
     }
 
     override draw(renderer: Renderer): void {
@@ -220,9 +238,10 @@ export class Main extends Layout {
         if (!this.titleOpen) { this.hud.drawStick(pen, this.input); }
         let vfx = this.sim.vfx;
         if (vfx.flashAlpha > 0.005) { pen.rect(0, 0, this.width, this.height, fade(vfx.flashColor, vfx.flashAlpha)); }
-        this.hud.drawBar(pen, this.sim.state, this.sim.chained.length, this.width);
+        this.hud.drawBar(pen, this.sim.state, this.zoneOfTruck(), this.width);
         this.hud.drawNitro(pen, this.sim.nitro, this.sim.boosting, this.width, this.height);
         this.hud.drawMute(pen, this.sim.state.muted);
+        this.hud.drawTow(pen, this.sim.chained.length, this.sim.state.towCapacity());
         if (this.titleOpen) { this.hud.drawTitle(pen, this.sim.state, this.width, this.height, this.time); } else { this.drawHint(pen); }
         if (this.intro.visible()) { this.intro.draw(pen, this.width, this.height); }
     }
@@ -233,9 +252,12 @@ export class Main extends Layout {
         let shakeX = shaking ? (Math.random() - 0.5) * 2 * sim.shakeSize : 0;
         let shakeY = shaking ? (Math.random() - 0.5) * 2 * sim.shakeSize : 0;
         pen.push(this.width / 2 - this.cameraX + shakeX, this.height / 2 - this.cameraY + shakeY);
-        this.ground.draw(pen);
+        let halfW = this.width / 2 + 12;
+        let halfH = this.height / 2 + 12;
+        this.ground.draw(pen, sim.state, this.cameraX - halfW, this.cameraY - halfH, this.cameraX + halfW, this.cameraY + halfH);
         drawTireMarks(pen, sim.vfx);
-        drawCrusher(pen, sim.vfx.slam, sim.chained.length > 0, this.time);
+        let drops = dropOffs(sim.state.unlockedZones);
+        for (let i = 0; i < drops.length; i++) { drawCrusher(pen, drops[i], sim.vfx.slam, sim.chained.length > 0, this.time); }
         for (let key = 0; key < sim.pads.length; key++) { drawPad(pen, sim.pads[key], key, sim.state, this.time); }
 
         let pose = this.truckPose();
@@ -244,7 +266,7 @@ export class Main extends Layout {
         let links: Pose[] = [];
         for (let i = 0; i < sim.chained.length; i++) { links.push(this.wreckPose(sim.chained[i])); }
         drawChain(pen, pose.x - Math.cos(pose.angle) * tier.hitchOffset, pose.y - Math.sin(pose.angle) * tier.hitchOffset, links);
-        for (let i = 0; i < sim.zone.wrecks.length; i++) { drawWreck(pen, sim.zone.wrecks[i], this.wreckPose(sim.zone.wrecks[i])); }
+        for (let i = 0; i < sim.world.wrecks.length; i++) { drawWreck(pen, sim.world.wrecks[i], this.wreckPose(sim.world.wrecks[i])); }
         for (let i = 0; i < sim.rivals.length; i++) {
             let carried: Pose[] = [];
             for (let c = 0; c < sim.rivals[i].carried.length; c++) { carried.push(this.wreckPose(sim.rivals[i].carried[c])); }
@@ -271,8 +293,9 @@ export class Main extends Layout {
     private drawGuide(pen: Pen, truck: Pose, bodyScale: f64): void {
         let sim = this.sim;
         let towed = sim.chained.length;
-        let crusherX = CRUSHER_X + CRUSHER_W / 2;
-        let crusherY = CRUSHER_Y + CRUSHER_H / 2;
+        let drop = nearestDropOff(truck.x, truck.y, sim.state.unlockedZones);
+        let crusherX = drop.centerX;
+        let crusherY = drop.centerY;
         if (towed > 0) {
             let offScreen = Math.abs(crusherX - this.cameraX) > this.width * 0.45 || Math.abs(crusherY - this.cameraY) > this.height * 0.45;
             if (offScreen || towed >= sim.state.towCapacity()) {
@@ -282,8 +305,8 @@ export class Main extends Layout {
         }
         let nearest: Wreck? = null;
         let nearestDistance: f64 = Infinity;
-        for (let i = 0; i < sim.zone.wrecks.length; i++) {
-            let wreck = sim.zone.wrecks[i];
+        for (let i = 0; i < sim.world.wrecks.length; i++) {
+            let wreck = sim.world.wrecks[i];
             if (wreck.rival) { continue; }
             let distance = Math.hypot(wreck.x - truck.x, wreck.y - truck.y);
             if (distance < nearestDistance) {
@@ -309,8 +332,8 @@ export class Main extends Layout {
     }
 }
 
-/// Where the camera may look along one axis so that the view stays inside the yard.
-function keepInYard(target: f64, view: f64): f64 {
-    let low = Math.min(view / 2, ZONE_SIZE / 2);
-    return Math.max(low, Math.min(Math.max(low, ZONE_SIZE - view / 2), target));
+/// Where the camera may look along one axis so that the view stays inside a world of this size.
+function keepInside(target: f64, view: f64, size: f64): f64 {
+    let low = Math.min(view / 2, size / 2);
+    return Math.max(low, Math.min(Math.max(low, size - view / 2), target));
 }

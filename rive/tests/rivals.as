@@ -6,7 +6,7 @@ import { Rival, RivalEvents, syncRivals, updateRivals } from "../game/rivals";
 import { SFX_BUMP, SFX_CRASH, SFX_RAM_LOST, SFX_RAM_WON, Sim } from "../game/sim";
 import { GameState } from "../game/state";
 import { Truck } from "../game/truck";
-import { Zone } from "../game/zone";
+import { World } from "../game/world";
 
 const DT: f64 = 1.0 / 60.0;
 
@@ -29,30 +29,30 @@ class Log extends RivalEvents {
 /// The same starting points as `rig` in tools/golden-source.ts.
 class Rig {
     state: GameState = new GameState();
-    zone: Zone = new Zone();
+    world: World = new World();
     rivals: Rival[] = [];
     chain: Wreck[] = [];
     log: Log = new Log();
     constructor(public truck: Truck) {
-        this.zone.wrecks = [];
+        this.world.wrecks = [];
         syncRivals(this.rivals, 1);
     }
     add(x: f64, y: f64, chained: bool): Wreck {
-        let wreck = new Wreck(this.zone.wrecks.length + 1, 0, x, y, 0);
+        let wreck = new Wreck(this.world.wrecks.length + 1, 0, x, y, 0);
         wreck.chained = chained;
-        this.zone.wrecks.push(wreck);
+        this.world.wrecks.push(wreck);
         if (chained) { this.chain.push(wreck); }
         return wreck;
     }
     step(boosting: bool = false, invulnerable: f64 = 0): void {
-        updateRivals(this.rivals, this.truck, this.chain, this.zone, this.state, boosting, invulnerable, DT, this.log);
+        updateRivals(this.rivals, this.truck, this.chain, this.world, this.state, boosting, invulnerable, DT, this.log);
     }
 }
 
 /// A game whose yard is empty and whose rival waits at a given place.
 function meet(x: f64, y: f64): Sim {
     let sim = new Sim();
-    sim.zone.wrecks = [];
+    sim.world.wrecks = [];
     sim.rivals[0].x = x;
     sim.rivals[0].y = y;
     return sim;
@@ -100,14 +100,14 @@ export class RivalTests extends Tests {
                     near(expect, rival.y, RIVAL_HARVEST[at + 1]);
                     near(expect, rival.angle, RIVAL_HARVEST[at + 2]);
                     expect.that(<f64>rival.carried.length).is(RIVAL_HARVEST[at + 3]);
-                    expect.that(<f64>rig.zone.wrecks.length).is(RIVAL_HARVEST[at + 4]);
-                    near(expect, rig.zone.wrecks[0].x, RIVAL_HARVEST[at + 5]);
-                    near(expect, rig.zone.wrecks[0].y, RIVAL_HARVEST[at + 6]);
+                    expect.that(<f64>rig.world.wrecks.length).is(RIVAL_HARVEST[at + 4]);
+                    near(expect, rig.world.wrecks[0].x, RIVAL_HARVEST[at + 5]);
+                    near(expect, rig.world.wrecks[0].y, RIVAL_HARVEST[at + 6]);
                     at += 7;
                 }
                 expect.that(rig.log.events.length).is(1);
                 expect.that(rig.log.events[0]).is(CRUSHED);
-                expect.that(rig.zone.pending.length).is(3);
+                expect.that(rig.world.pending.length).is(3);
             });
             test("chasing the player's load and taking the last wreck", (expect) => {
                 let rig = new Rig(new Truck(600, 300));
@@ -174,7 +174,7 @@ export class RivalTests extends Tests {
                 let sim = meet(640, 600);
                 let wreck = new Wreck(1, 0, 700, 600, 0);
                 wreck.rival = true;
-                sim.zone.wrecks.push(wreck);
+                sim.world.wrecks.push(wreck);
                 sim.rivals[0].carried.push(wreck);
                 sim.truck.vx = 240;
                 sim.step(1, 0, false);
@@ -227,7 +227,7 @@ export class RivalTests extends Tests {
                 for (let i = 0; i < 2; i++) {
                     let wreck = new Wreck(i + 1, 0, 566 - 34 * <f64>i, 600, 0);
                     wreck.chained = true;
-                    sim.zone.wrecks.push(wreck);
+                    sim.world.wrecks.push(wreck);
                 }
                 sim.step(0, 0, false);
                 expect.that(sim.chained.length).is(1);
@@ -240,13 +240,13 @@ export class RivalTests extends Tests {
                 for (let i = 0; i < 36000; i++) {
                     let turn = <f64>i * 0.004;
                     sim.step(Math.cos(turn), Math.sin(turn * 1.7), i % 200 < 60);
-                    if (sim.zone.wrecks.length + sim.zone.pending.length != 10) { break; }
+                    if (sim.world.wrecks.length + sim.world.pending.length != 10) { break; }
                 }
-                expect.that(sim.zone.wrecks.length + sim.zone.pending.length).is(10);
+                expect.that(sim.world.wrecks.length + sim.world.pending.length).is(10);
                 let held = sim.chained.length + sim.rivals[0].carried.length;
                 let flagged = 0;
-                for (let i = 0; i < sim.zone.wrecks.length; i++) {
-                    let wreck = sim.zone.wrecks[i];
+                for (let i = 0; i < sim.world.wrecks.length; i++) {
+                    let wreck = sim.world.wrecks[i];
                     expect.that(wreck.chained && wreck.rival).is(false);
                     if (wreck.chained || wreck.rival) { flagged++; }
                 }

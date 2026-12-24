@@ -1,16 +1,16 @@
 // The fixed-step game: port of step() in ../../src/main.ts and of ../../src/world/pads.ts.
 // It draws nothing and plays nothing, so the tests can run it. Sounds to play wait in `sounds`.
 import {
-    CRUSHER_H, CRUSHER_W, CRUSHER_X, CRUSHER_Y, FIXED_DT, FULL_LOAD_BONUS, MEGA_HAUL_BONUS_PER_CAR, NITRO_CRUSH_REFILL,
+    FIXED_DT, FULL_LOAD_BONUS, MEGA_HAUL_BONUS_PER_CAR, NITRO_CRUSH_REFILL,
     NITRO_DRAG_REDUCTION, NITRO_SPEED_MULT, PAD_COOLDOWN_SEC,
-    PAD_PULSE_SEC, PAD_RADIUS, PAD_Y
+    PAD_PULSE_SEC, PAD_RADIUS, PAD_Y, SPEED_STRIP_MULT, ZONE_SIZE
 } from "./config";
 import { Wreck, collectWrecks, stepChain } from "./chain";
 import { Rival, RivalEvents, syncRivals, updateRivals } from "./rivals";
 import { ENGINE, GameState, WINCH } from "./state";
 import { Truck, stepTruck } from "./truck";
 import { Vfx } from "./vfx";
-import { Zone } from "./zone";
+import { DropOff, World, ZONES, dropOffs, onSpeedStrip } from "./world";
 
 export const SFX_LOCK: i32 = 0;
 export const SFX_CRUSH: i32 = 1;
@@ -20,6 +20,7 @@ export const SFX_RAM_WON: i32 = 4;
 export const SFX_RAM_LOST: i32 = 5;
 export const SFX_BUMP: i32 = 6;
 export const SFX_CRASH: i32 = 7;
+export const SFX_UNLOCK: i32 = 8;
 
 const HIT_STOP_SEC: f64 = 0.045;
 const BUMP_SOUND_GAP_SEC: f64 = 0.22;
@@ -43,7 +44,7 @@ export class Feedback {
 export class Sim extends RivalEvents {
     state: GameState = new GameState();
     truck: Truck = new Truck(600, 600);
-    zone: Zone = new Zone();
+    world: World = new World();
     vfx: Vfx = new Vfx();
     chained: Wreck[] = [];
     rivals: Rival[] = [];
@@ -65,13 +66,25 @@ export class Sim extends RivalEvents {
     shakeSize: f64 = 0;
     private time: f64 = 0;
     private flameTimer: f64 = 0;
-    private wasInCrusher: bool = false;
+    private insideDrop: DropOff? = null;
     private hitStop: f64 = 0;
     private bumpSoundGap: f64 = 0;
 
     constructor() {
         super();
         syncRivals(this.rivals, this.state.unlockedZones);
+    }
+
+    /// Brings the world in line with a state that was just loaded.
+    restore(): void {
+        let zones = this.state.unlockedZones;
+        if (zones < this.world.openZones) {
+            this.world = new World(zones);
+            this.chained.length = 0;
+            this.rivals.length = 0;
+        }
+        this.world.openUpTo(zones);
+        syncRivals(this.rivals, zones);
     }
 
     step(moveX: f64, moveY: f64, wantsBoost: bool): void {
@@ -97,22 +110,23 @@ export class Sim extends RivalEvents {
         let weight: f64 = 0;
         for (let i = 0; i < this.chained.length; i++) { weight += this.chained[i].type().weight; }
         stepTruck(truck, moveX, moveY, dt, state.maxSpeed(), state.accel(), state.levels[ENGINE] - 1, weight,
-            this.boosting ? NITRO_SPEED_MULT : 1, (this.boosting ? NITRO_DRAG_REDUCTION : 1) * state.winchDrag());
+            (this.boosting ? NITRO_SPEED_MULT : 1) * (onSpeedStrip(truck.x, truck.y, state.unlockedZones) ? SPEED_STRIP_MULT : 1),
+            (this.boosting ? NITRO_DRAG_REDUCTION : 1) * state.winchDrag(), <f64>state.unlockedZones * ZONE_SIZE);
 
         let magnet = state.magnetRadius();
-        this.zone.update(truck.x, truck.y, magnet + truck.radius, dt);
+        this.world.update(truck.x, truck.y, magnet + truck.radius, dt);
 
         let before = this.chained.length;
-        collectWrecks(truck, this.zone.wrecks, magnet, state.towCapacity(), this.chained);
+        collectWrecks(truck, this.world.wrecks, magnet, state.towCapacity(), this.chained);
         if (this.chained.length > before) { this.sounds.push(SFX_LOCK); }
         for (let i = before; i < this.chained.length; i++) { this.vfx.lockSparks(this.chained[i].x, this.chained[i].y); }
         stepChain(truck, this.chained, dt, this.time);
         this.invulnerable = Math.max(0, this.invulnerable - dt);
 
         this.vfx.update(truck.x, truck.y, truck.speed(), truck.angle, scale, dt);
-        updateRivals(this.rivals, truck, this.chained, this.zone, state, this.boosting, this.invulnerable, dt, this);
+        updateRivals(this.rivals, truck, this.chained, this.world, state, this.boosting, this.invulnerable, dt, this);
         this.stepFeedbacks(dt);
-        this.stepCrusher();
+        this.stepDropOffs();
         this.stepPads(dt);
     }
 
@@ -141,15 +155,17 @@ export class Sim extends RivalEvents {
     }
 
     /// Pays for the chain when the truck drives in, not while it stands there.
-    private stepCrusher(): void {
-        let x = this.truck.x;
-        let y = this.truck.y;
-        let inside = x >= CRUSHER_X && x <= CRUSHER_X + CRUSHER_W && y >= CRUSHER_Y && y <= CRUSHER_Y + CRUSHER_H;
-        let entered = inside && !this.wasInCrusher;
-        this.wasInCrusher = inside;
-        let count = this.chained.length;
-        if (!entered || count == 0) { return; }
+    private stepDropOffs(): void {
+        let inside: DropOff? = null;
+        let drops = dropOffs(this.state.unlockedZones);
+        for (let i = 0; i < drops.length; i++) { if (drops[i].contains(this.truck.x, this.truck.y)) { inside = drops[i]; } }
+        let entered = inside != this.insideDrop;
+        this.insideDrop = inside;
+        if (inside != null && entered && this.chained.length > 0) { this.crushChain(inside); }
+    }
 
+    private crushChain(drop: DropOff): void {
+        let count = this.chained.length;
         let state = this.state;
         let fullLoad = count >= state.towCapacity();
         let combo = 1 + <f64>(count - 1) * MEGA_HAUL_BONUS_PER_CAR + (fullLoad ? FULL_LOAD_BONUS : 0);
@@ -159,7 +175,7 @@ export class Sim extends RivalEvents {
             let wreck = this.chained[i];
             value += wreck.type().value;
             colors.push(wreck.type().color);
-            this.zone.crush(wreck);
+            this.world.crush(wreck);
         }
         this.chained.length = 0;
 
@@ -171,19 +187,30 @@ export class Sim extends RivalEvents {
         this.nitro = Math.min(1, this.nitro + <f64>count * NITRO_CRUSH_REFILL);
         this.sounds.push(SFX_CRUSH);
 
-        let dropX = CRUSHER_X + CRUSHER_W / 2;
-        this.vfx.crushBurst(dropX, CRUSHER_Y + CRUSHER_H / 2, colors);
+        let dropX = drop.centerX;
+        this.vfx.crushBurst(dropX, drop.centerY, colors);
         this.shake(Math.min(9, 5 + <f64>count), 0.22);
-        this.feedbacks.push(new Feedback(dropX, CRUSHER_Y, "+" + money(payout), 0xFFFFD166, 1));
+        this.feedbacks.push(new Feedback(dropX, drop.y, "+" + money(payout), 0xFFFFD166, 1));
         if (count >= 2) {
-            this.feedbacks.push(new Feedback(dropX, CRUSHER_Y - 22,
+            this.feedbacks.push(new Feedback(dropX, drop.y - 22,
                 (fullLoad ? "FULL LOAD ×" : "MEGA HAUL ×") + twoDecimals(combo) + "!", fullLoad ? 0xFF38BDF8 : 0xFFFB923C, 1.15));
         }
+        this.advanceGate(count, dropX, drop.y - 46);
         if (state.tierIndex() > tierBefore) {
             let tier = state.tier();
-            this.vfx.upgradeBurst(x, y, tier.color);
-            this.feedbacks.push(new Feedback(x, y - 44, "NEW TRUCK: " + tier.name + "!", tier.color, 1.8));
+            this.vfx.upgradeBurst(this.truck.x, this.truck.y, tier.color);
+            this.feedbacks.push(new Feedback(this.truck.x, this.truck.y - 44, "NEW TRUCK: " + tier.name + "!", tier.color, 1.8));
         }
+    }
+
+    /// Counts crushed wrecks towards the next gate and celebrates when it opens.
+    private advanceGate(crushed: i32, x: f64, y: f64): void {
+        if (!this.state.advanceGate(crushed)) { return; }
+        this.world.openUpTo(this.state.unlockedZones);
+        let zone = ZONES[this.state.unlockedZones - 1];
+        this.sounds.push(SFX_UNLOCK);
+        this.shake(10, 0.32);
+        this.feedbacks.push(new Feedback(x, y, "GATE OPEN: " + zone.name + "!", zone.accent, 1.6));
     }
 
     private stepPads(dt: f64): void {

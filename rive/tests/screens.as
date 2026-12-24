@@ -70,6 +70,8 @@ export class ScreenTests extends Tests {
                 state.wrecksCrushed = 21;
                 state.levels[ENGINE] = 3;
                 state.muted = true;
+                state.unlockedZones = 3;
+                state.zoneProgress = 0.25;
                 let copy = new GameState();
                 readSave(copy, writeSave(state));
                 expect.that(copy.cash).is(1234);
@@ -78,10 +80,12 @@ export class ScreenTests extends Tests {
                 expect.that(copy.levels[ENGINE]).is(3);
                 expect.that(copy.levels[CHAIN]).is(1);
                 expect.that(copy.muted).is(true);
+                expect.that(copy.unlockedZones).is(3);
+                expect.that(copy.zoneProgress).is(0.25);
             });
             test("damaged values fall back to playable ones", (expect) => {
                 let state = new GameState();
-                let bad: f64[] = [NaN, -5, Infinity, 0, 99, 2.7, NaN, NaN];
+                let bad: f64[] = [NaN, -5, Infinity, 0, 99, 2.7, NaN, NaN, 9, 7];
                 expect.that(bad.length).is(SAVE_FIELDS.length);
                 readSave(state, bad);
                 expect.that(state.cash).is(0);
@@ -92,6 +96,8 @@ export class ScreenTests extends Tests {
                 expect.that(state.levels[2]).is(2);
                 expect.that(state.levels[3]).is(1);
                 expect.that(state.muted).is(false);
+                expect.that(state.unlockedZones).is(4);
+                expect.that(state.zoneProgress).is(1);
             });
         });
         group("mute button", () => {

@@ -3,7 +3,9 @@ import * as S from '../../src/state';
 import { createTruck, stepTruck } from '../../src/physics/truck';
 import { stepChain, type WreckVehicle } from '../../src/physics/chain';
 import { createPads, updatePads } from '../../src/world/pads';
-import { createWorldZones } from '../../src/world/zones';
+import { ZONES, advanceZoneProgress, checkCrateSmashes, createWorldZones, isOnHighwayBoost } from '../../src/world/zones';
+import { createDrones, updateDrones } from '../../src/world/drones';
+import { DRONE_COSTS } from '../../src/config';
 import { createRivalBots, getTargetBotCount, updateRivalBots, type RivalBot } from '../../src/world/bots';
 import type { GameState } from '../../src/state';
 
@@ -18,7 +20,7 @@ const at = (level: number, crushed = 0) => {
   s.wrecksCrushed = crushed;
   return s;
 };
-const levels = [1, 2, 3, 4];
+const levels = Array.from({ length: 12 }, (_, i) => i + 1);
 const crushed = [0, 20, 60, 130];
 
 emit('COSTS', keys.flatMap((k) => levels.map((l) => S.getUpgradeCost(k, l))));
@@ -126,5 +128,101 @@ emit('ADDON_EFFECTS', [0, 1, 2, 3].flatMap((l) => {
   }
   emit('RIVAL_RAMS', rows);
 }
+
+{
+  // A golden wreck is worth a detour and an immediate trip to the crusher; the player's draws a rival from further away.
+  const w = spread(3, false, [[820, 260], [500, 260], [1000, 900]]);
+  w[1].golden = true;
+  const r = rig(1, 60, 1140, w, []);
+  const track: number[] = [];
+  for (let i = 0; i < 480; i++) {
+    stepRivals(r);
+    if (i % 60 === 59) track.push(r.bots[0].x, r.bots[0].y, r.bots[0].chainedIds.length, r.zones.wrecks.length);
+  }
+  const lure = rig(1, 300, 300, [], spread(1, true, [[340, 300]]));
+  lure.zones.wrecks[0].golden = true;
+  stepRivals(lure);
+  track.push(lure.bots[0].huntingPlayer ? 1 : 0, lure.bots[0].vx, lure.bots[0].vy, 0);
+  emit('RIVAL_GOLD', track);
+}
+{
+  // With three zones open a full rival takes its load to whichever drop-off is nearer.
+  const r = rig(3, 60, 1140, spread(3, false, [[60, 60], [90, 60], [120, 60]]), []);
+  r.bots.length = 1;
+  Object.assign(r.bots[0], { x: 2000, y: 300, chainedIds: [1, 2, 3] });
+  const track: number[] = [];
+  for (let i = 0; i < 60; i++) stepRivals(r);
+  track.push(r.bots[0].x, r.bots[0].y);
+  emit('RIVAL_CHUTE', track);
+}
+
+emit('ZONE_RULES', ZONES.flatMap((z) => [z.unlockCost, z.crushesToUnlock, ...z.spawnTable.flatMap((t) => [t.weight, t.value, t.width, t.height, t.spawnWeight])]));
+emit('ZONE_CAPS', [1, 2, 3, 4].map((z) => { const s = at(1); s.unlockedZones = z; return S.getUpgradeCap(s); }));
+{
+  // Open zones, progress, cash earned so far, wrecks crushed now; then open zones and progress after.
+  const rows: number[] = [];
+  for (const [zones, progress, earned, count] of [[1, 0, 0, 1], [1, 0.5, 2999, 45], [1, 0.5, 3000, 45], [1, 0.98, 5000, 1], [1, 0.99, 5000, 1],
+    [2, 0.9, 37999, 30], [2, 0.9, 38000, 30], [3, 0, 280000, 360], [3, 0, 279999, 360], [4, 0.2, 999999, 5]]) {
+    const s = at(1);
+    Object.assign(s, { unlockedZones: zones, zoneProgress: progress, totalEarned: earned });
+    advanceZoneProgress(s, createWorldZones(1), count);
+    rows.push(zones, progress, earned, count, s.unlockedZones, s.zoneProgress);
+  }
+  emit('GATES', rows);
+}
+emit('SPEED_STRIP', [[1300, 600, 1], [1300, 600, 2], [1199, 600, 2], [1200, 504, 2], [1300, 503, 2], [2400, 694, 2], [2401, 600, 3], [1800, 695, 2]]
+  .flatMap(([x, y, z]) => [x, y, z, isOnHighwayBoost(x, y, z) ? 1 : 0]));
+{
+  // Hauls paid at the dock chute, which opens with zone 3.
+  const pays: number[] = [];
+  for (const zones of [2, 3]) {
+    const s = at(3);
+    s.unlockedZones = zones;
+    const chain = [wreck(1, 0, 0, 1, 175), wreck(2, 0, 0, 1, 320)];
+    updatePads(createPads(), createTruck(2545, 600), chain, createWorldZones(1), s, 1 / 60);
+    pays.push(zones, s.cash);
+  }
+  emit('CHUTE_PAYOUTS', pays);
+}
+{
+  // Two drones clear a yard of four wrecks.
+  const s = at(2);
+  s.unlockedZones = 2;
+  const zones = createWorldZones(1);
+  zones.wrecks = spread(4, false, [[300, 300], [900, 300], [1500, 900], [700, 1000]]);
+  const drones = createDrones(2);
+  const track: number[] = [];
+  for (let i = 0; i < 1200; i++) {
+    updateDrones(drones, zones, createPads(), s, 1 / 60, () => {}, new Set());
+    if (i % 60 === 59) track.push(drones[0].x, drones[0].y, drones[1].x, drones[1].y, zones.wrecks.length, s.cash, s.zoneProgress);
+  }
+  emit('DRONES', track);
+}
+emit('DRONE_PRICES', [...DRONE_COSTS]);
+{
+  // Zone, crusher level, distance from the truck; then the cash for smashing a crate, 0 if it holds.
+  const rows: number[] = [];
+  for (const [zone, lvl, distance] of [[0, 1, 36], [0, 1, 37], [1, 1, 20], [2, 3, 20], [3, 4, 20]]) {
+    const s = at(lvl);
+    const zones = createWorldZones(1);
+    zones.crates = [{ id: 1, zoneIndex: zone, x: 600 + distance, y: 300, size: 22, value: [10, 28, 75, 220][zone], color: '' }];
+    checkCrateSmashes(zones, createTruck(600, 300), [], s, () => {});
+    rows.push(zone, lvl, distance, s.cash);
+  }
+  // The same with a towed sedan swinging past at this distance.
+  for (const distance of [29, 30]) {
+    const s = at(1);
+    const zones = createWorldZones(1);
+    zones.crates = [{ id: 1, zoneIndex: 0, x: 600 + distance, y: 300, size: 22, value: 10, color: '' }];
+    checkCrateSmashes(zones, createTruck(100, 100), [wreck(1, 600, 300, 1, 15)], s, () => {});
+    rows.push(0, 1, distance, s.cash);
+  }
+  emit('CRATES', rows);
+}
+emit('ROCKET', [0, 1, 2, 3].flatMap((prestige) => {
+  const s = at(3);
+  s.prestigeLevel = prestige;
+  return [...[0, 1, 2].map((stage) => { s.megaProjectStage = stage; return S.getMegaProjectCost(s)!; }), S.getCrusherMultiplier(s)];
+}));
 
 console.log('// Generated by tools/golden.mjs from ../src. Do not edit.\n' + out.join('\n\n'));

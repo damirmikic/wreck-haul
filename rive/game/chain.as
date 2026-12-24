@@ -6,6 +6,12 @@ const LINK_MAX: f64 = LINK_SPACING * 1.35;
 
 export const SEDAN: i32 = 0;
 export const PICKUP: i32 = 1;
+export const MUSCLE: i32 = 2;
+export const BUS: i32 = 3;
+export const FORKLIFT: i32 = 4;
+export const CONTAINER: i32 = 5;
+export const HUMVEE: i32 = 6;
+export const TANK: i32 = 7;
 
 export class WreckType {
     constructor(
@@ -13,10 +19,16 @@ export class WreckType {
     ) {}
 }
 
-/// Indexed by SEDAN and PICKUP.
+/// Indexed by the kinds above, two for each zone.
 export const WRECK_TYPES: WreckType[] = [
     new WreckType(1, 15, 34, 20, 0xFFA85A44, 60),
-    new WreckType(1.6, 28, 40, 22, 0xFF5C7A89, 40)
+    new WreckType(1.6, 28, 40, 22, 0xFF5C7A89, 40),
+    new WreckType(2, 55, 38, 22, 0xFFC44536, 55),
+    new WreckType(3.6, 110, 58, 26, 0xFFE9C46A, 45),
+    new WreckType(3.2, 175, 38, 26, 0xFFE09F3E, 45),
+    new WreckType(5.2, 320, 64, 28, 0xFF2A9D8F, 55),
+    new WreckType(4.8, 520, 46, 26, 0xFF586F49, 50),
+    new WreckType(7.5, 980, 66, 36, 0xFF414833, 50)
 ];
 
 export class Wreck {
@@ -34,6 +46,9 @@ export class Wreck {
         this.prevY = y;
         this.prevAngle = angle;
     }
+
+    /// The zone it belongs to, counted from 0.
+    zone(): i32 { return this.kind / 2; }
 
     type(): WreckType { return WRECK_TYPES[this.kind]; }
 }

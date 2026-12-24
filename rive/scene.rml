@@ -28,6 +28,8 @@
     <ViewModelPropertyNumber name="engineLevel" id="0:65"/>
     <ViewModelPropertyNumber name="crusherLevel" id="0:66"/>
     <ViewModelPropertyNumber name="muted" id="0:67"/>
+    <ViewModelPropertyNumber name="unlockedZones" id="0:68"/>
+    <ViewModelPropertyNumber name="zoneProgress" id="0:69"/>
     <ViewModelInstance exports="true" name="Instance" id="0:51">
       <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:60"/>
       <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:61"/>
@@ -37,6 +39,8 @@
       <ViewModelInstanceNumber propertyValue="1" viewModelPropertyId="0:65"/>
       <ViewModelInstanceNumber propertyValue="1" viewModelPropertyId="0:66"/>
       <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:67"/>
+      <ViewModelInstanceNumber propertyValue="1" viewModelPropertyId="0:68"/>
+      <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:69"/>
     </ViewModelInstance>
   </ViewModel>
     <FontAsset file="Montserrat.ttf" exportFlags="1" name="Montserrat" id="0:81"/>

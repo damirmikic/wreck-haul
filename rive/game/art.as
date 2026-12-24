@@ -1,11 +1,12 @@
 // Port of the scrapyard's drawings in ../../src/world/art.ts.
 import { Gradient, GradientStop, Paint } from "rive/paint";
-import { CRUSHER_H, CRUSHER_W, CRUSHER_X, CRUSHER_Y, PAD_COOLDOWN_SEC, PAD_RADIUS, PAD_Y } from "./config";
-import { SEDAN, Wreck } from "./chain";
+import { CRUSHER_H, CRUSHER_W, PAD_COOLDOWN_SEC, PAD_RADIUS, PAD_Y, UPGRADE_ABSOLUTE_MAX_LEVEL } from "./config";
+import { BUS, CONTAINER, FORKLIFT, HUMVEE, MUSCLE, PICKUP, SEDAN, TANK, Wreck } from "./chain";
 import { Pen, arc, box, fade, shape, xy } from "./pen";
 import { Rival } from "./rivals";
 import { Pad } from "./sim";
 import { CHAIN, ENGINE, GameState, MAGNET, TruckTier } from "./state";
+import { DropOff } from "./world";
 import { COIN, DEBRIS, SHOCKWAVE_SEC, SMOKE, Vfx } from "./vfx";
 
 const TAU: f64 = Math.PI * 2;
@@ -15,9 +16,9 @@ export class Pose {
     constructor(public x: f64, public y: f64, public angle: f64) {}
 }
 
-export function drawCrusher(pen: Pen, slam: f64, hasWrecks: bool, time: f64): void {
-    let x = CRUSHER_X;
-    let y = CRUSHER_Y;
+export function drawCrusher(pen: Pen, drop: DropOff, slam: f64, hasWrecks: bool, time: f64): void {
+    let x = drop.x;
+    let y = drop.y;
     let w = CRUSHER_W;
     let h = CRUSHER_H;
     pen.rect(x - 4, y + 4, w + 12, h + 10, fade(0xFF000000, 0.42));
@@ -45,7 +46,7 @@ export function drawCrusher(pen: Pen, slam: f64, hasWrecks: bool, time: f64): vo
     }
     let pulse = 0.5 + 0.5 * Math.sin(time * 6);
     pen.strokeRect(x, y, w, h, hasWrecks ? fade(0xFFFB923C, 0.55 + pulse * 0.45) : 0xFFEB5E28, hasWrecks ? 3.5 : 2);
-    pen.text("CRUSHER", x + w / 2, y + h / 2, 12, 900, 0xFFF8FAFC);
+    pen.text(drop.label, x + w / 2, y + h / 2, 12, 900, 0xFFF8FAFC);
 
     if (hasWrecks) {
         let cy = y - 18 + Math.sin(time * 7) * 4;
@@ -99,6 +100,7 @@ export function drawPad(pen: Pen, pad: Pad, key: i32, state: GameState, time: f6
     let y = PAD_Y;
     let affordable = state.canAfford(key);
     let capped = state.isCapped(key);
+    let maxed = state.levels[key] >= UPGRADE_ABSOLUTE_MAX_LEVEL;
 
     if (pad.pulse > 0) { pen.strokeCircle(x, y, PAD_RADIUS + (1 - pad.pulse) * 32, fade(pad.color, pad.pulse * 0.9), 4.5); }
     if (affordable) {
@@ -109,16 +111,16 @@ export function drawPad(pen: Pen, pad: Pad, key: i32, state: GameState, time: f6
     pen.circle(x + 2, y + 4, PAD_RADIUS, fade(0xFF000000, 0.35));
     pen.circle(x, y, r, 0xFF1E293B);
     pen.circle(x, y, r - 4, affordable ? fade(0xFF1E3A34, 0.92) : 0xFF0F172A);
-    pen.strokeCircle(x, y, r, affordable ? pad.color : capped ? 0xFFA855F7 : 0xFF475569, affordable ? 3.5 : 2);
+    pen.strokeCircle(x, y, r, affordable ? pad.color : maxed ? 0xFFA855F7 : 0xFF475569, affordable ? 3.5 : 2);
     if (pad.cooldown > 0) {
         pen.strokeArc(x, y, r + 4, -Math.PI / 2, -Math.PI / 2 + pad.cooldown / PAD_COOLDOWN_SEC * TAU, 0xFFFFD166, 3.5);
     }
 
     drawPadIcon(pen, key, x, y - 20, affordable ? pad.color : 0xFF94A3B8);
     pen.text(pad.label, x, y - 2, 9, 800, 0xFFF8FAFC);
-    pen.text("Lv." + state.levels[key].toString() + "/4", x, y + 10, 9.5, 700, pad.color);
-    pen.text(capped ? "MAX" : "$" + (<i32>state.upgradeCost(key)).toString(), x, y + 23, 11, 800,
-        capped ? 0xFFC084FC : affordable ? 0xFFFFD166 : 0xFF94A3B8);
+    pen.text("Lv." + state.levels[key].toString() + "/" + state.upgradeCap().toString(), x, y + 10, 9.5, 700, pad.color);
+    let price = maxed ? "MAX" : capped ? "Z" + (state.unlockedZones + 1).toString() + " CAP" : "$" + (<i32>state.upgradeCost(key)).toString();
+    pen.text(price, x, y + 23, 11, 800, maxed ? 0xFFC084FC : affordable ? 0xFFFFD166 : 0xFF94A3B8);
 }
 
 export function drawChain(pen: Pen, hitchX: f64, hitchY: f64, chained: Pose[]): void {
@@ -151,24 +153,55 @@ export function drawWreck(pen: Pen, wreck: Wreck, pose: Pose): void {
     pen.rect(-hw + 3, -hh + 5, w, h, fade(0xFF000000, 0.38));
     if (wreck.chained) { pen.strokeRect(-hw - 2, -hh - 2, w + 4, h + 4, fade(0xFFFFD166, 0.85), 4); }
 
-    let wheel = Math.min(11, w * 0.24);
-    pen.rect(-hw + 4, -hh - 2.5, wheel, 4, 0xFF111827);
-    pen.rect(hw - 4 - wheel, -hh - 2.5, wheel, 4, 0xFF111827);
-    pen.rect(-hw + 4, hh - 1.5, wheel, 4, 0xFF111827);
-    pen.rect(hw - 4 - wheel, hh - 1.5, wheel, 4, 0xFF111827);
+    if (wreck.kind == TANK) {
+        pen.rect(-hw - 1, -hh - 3, w + 2, 7, 0xFF18181B);
+        pen.rect(-hw - 1, hh - 4, w + 2, 7, 0xFF18181B);
+    } else if (wreck.kind != CONTAINER) {
+        let wheel = Math.min(11, w * 0.24);
+        pen.rect(-hw + 4, -hh - 2.5, wheel, 4, 0xFF111827);
+        pen.rect(hw - 4 - wheel, -hh - 2.5, wheel, 4, 0xFF111827);
+        pen.rect(-hw + 4, hh - 1.5, wheel, 4, 0xFF111827);
+        pen.rect(hw - 4 - wheel, hh - 1.5, wheel, 4, 0xFF111827);
+    }
 
     pen.rect(-hw, -hh, w, h, type.color);
     pen.rect(-hw + 1, -hh + 1, w - 2, h * 0.28, fade(0xFFFFFFFF, 0.16));
     pen.rect(-hw + 1, hh - h * 0.25, w - 2, h * 0.24, fade(0xFF000000, 0.2));
 
-    if (wreck.kind == SEDAN) {
+    if (wreck.kind == SEDAN || wreck.kind == MUSCLE) {
         pen.rect(hw * 0.18, -hh + 3, hw * 0.36, h - 6, 0xFF1E293B);
         pen.rect(-hw * 0.52, -hh + 3, hw * 0.24, h - 6, 0xFF1E293B);
         pen.rect(-hw * 0.26, -hh + 3, hw * 0.42, h - 6, fade(0xFFFFFFFF, 0.12));
-    } else {
+        if (wreck.kind == MUSCLE) {
+            pen.rect(-hw + 2, -3.5, w - 4, 2, fade(0xFFFFFFFF, 0.65));
+            pen.rect(-hw + 2, 1.5, w - 4, 2, fade(0xFFFFFFFF, 0.65));
+        }
+    } else if (wreck.kind == PICKUP) {
         pen.rect(-hw + 3, -hh + 3, w * 0.44, h - 6, 0xFF1F2937);
         pen.rect(hw * 0.24, -hh + 3, hw * 0.32, h - 6, 0xFF0F172A);
+    } else if (wreck.kind == BUS) {
+        pen.rect(-hw + 6, -hh + 2, w - 12, 4, 0xFF1E293B);
+        pen.rect(-hw + 6, hh - 6, w - 12, 4, 0xFF1E293B);
+        pen.rect(hw - 7, -hh + 4, 5, h - 8, 0xFF1E293B);
+        pen.rect(-10, -5, 10, 10, fade(0xFFFFFFFF, 0.35));
+        pen.rect(8, -5, 10, 10, fade(0xFFFFFFFF, 0.35));
+    } else if (wreck.kind == FORKLIFT) {
+        pen.rect(hw, -hh + 4, 13, 3.5, 0xFFCBD5E1);
+        pen.rect(hw, hh - 7.5, 13, 3.5, 0xFFCBD5E1);
+        pen.strokeRect(-hw * 0.35, -hh + 4, hw * 0.85, h - 8, 0xFF0F172A, 2.5);
+    } else if (wreck.kind == CONTAINER) {
+        for (let x = -hw + 8; x < hw - 4; x += 9) { pen.rect(x - 1, -hh + 2, 2, h - 4, fade(0xFF000000, 0.28)); }
+        pen.rect(-hw + 6, -3, w - 12, 6, fade(0xFFFFFFFF, 0.25));
+    } else if (wreck.kind == HUMVEE) {
+        pen.rect(hw * 0.2, -hh + 4, hw * 0.28, h - 8, 0xFF1E293B);
+        pen.circle(-4, 0, 7, 0xFF365314);
+    } else {
+        pen.circle(-3, 0, 12, 0xFF2B3022);
+        pen.strokeCircle(-3, 0, 12, 0xFF18181B, 2);
+        pen.rect(6, -3, 28, 6, 0xFF3F4732);
+        pen.rect(30, -4, 5, 8, 0xFF18181B);
     }
+    pen.strokeRect(-hw, -hh, w, h, wreck.chained ? 0xFFFFD166 : fade(0xFF000000, 0.65), 1.8);
     pen.pop();
 }
 

@@ -12,7 +12,7 @@ function parkRival(sim: Sim): void { sim.rivals[0].stun = 1000000; }
 /// A yard with no wrecks in it, so only what a test adds can be towed.
 function emptyYard(): Sim {
     let sim = new Sim();
-    sim.zone.wrecks = [];
+    sim.world.wrecks = [];
     parkRival(sim);
     return sim;
 }
@@ -47,7 +47,7 @@ export class SimTests extends Tests {
                     for (let i = 0; i < count; i++) {
                         let wreck = new Wreck(900 + i, i % 2, 485, 600, 0);
                         wreck.chained = true;
-                        sim.zone.wrecks.push(wreck);
+                        sim.world.wrecks.push(wreck);
                     }
                     sim.truck.x = 485;
                     sim.truck.y = 600;
@@ -60,7 +60,7 @@ export class SimTests extends Tests {
                 sim.truck.x = 485;
                 sim.truck.y = 600;
                 sim.step(0, 0, false);
-                sim.zone.wrecks.push(new Wreck(900, 0, 485, 600, 0));
+                sim.world.wrecks.push(new Wreck(900, 0, 485, 600, 0));
                 idle(sim, 30);
                 expect.that(sim.chained.length).is(1);
                 expect.that(sim.state.cash).is(0);
@@ -70,9 +70,9 @@ export class SimTests extends Tests {
             test("tow a wreck, crush it, cash goes up and a new wreck arrives", (expect) => {
                 let sim = new Sim();
                 parkRival(sim);
-                expect.that(sim.zone.wrecks.length).is(WRECKS_PER_ZONE);
+                expect.that(sim.world.wrecks.length).is(WRECKS_PER_ZONE);
                 // Up and to the right, so the way there never crosses the crusher.
-                let target = sim.zone.wrecks[0];
+                let target = sim.world.wrecks[0];
                 target.x = 900;
                 target.y = 300;
                 expect.that(driveTo(sim, target.x, target.y, 60)).is(true);
@@ -83,19 +83,19 @@ export class SimTests extends Tests {
                 expect.that(sim.state.cash).greaterThanOrEqual(15);
                 expect.that(sim.state.wrecksCrushed).greaterThan(0);
                 expect.that(heard(sim, SFX_CRUSH)).is(true);
-                expect.that(sim.zone.wrecks.length).lessThan(WRECKS_PER_ZONE);
+                expect.that(sim.world.wrecks.length).lessThan(WRECKS_PER_ZONE);
                 idle(sim, 60 * 5);
-                expect.that(sim.zone.wrecks.length).is(WRECKS_PER_ZONE);
+                expect.that(sim.world.wrecks.length).is(WRECKS_PER_ZONE);
             });
             test("wrecks never appear next to the truck or the crusher", (expect) => {
                 let sim = emptyYard();
                 sim.truck.x = 200;
                 sim.truck.y = 200;
-                for (let i = 0; i < 200; i++) { sim.zone.queueRespawn(); }
-                for (let i = 0; i < 60 * 5; i++) { sim.zone.update(200, 200, 107, FIXED_DT); }
-                expect.that(sim.zone.wrecks.length).is(200);
+                for (let i = 0; i < 200; i++) { sim.world.queueRespawn(); }
+                for (let i = 0; i < 60 * 5; i++) { sim.world.update(200, 200, 107, FIXED_DT); }
+                expect.that(sim.world.wrecks.length).is(200);
                 for (let i = 0; i < 200; i++) {
-                    let wreck = sim.zone.wrecks[i];
+                    let wreck = sim.world.wrecks[i];
                     expect.that(Math.hypot(wreck.x - 200, wreck.y - 200)).greaterThanOrEqual(197);
                     expect.that(Math.hypot(wreck.x - 485, wreck.y - 600)).greaterThanOrEqual(260);
                 }

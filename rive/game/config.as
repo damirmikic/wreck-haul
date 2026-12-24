@@ -2,8 +2,8 @@
 // here, and run tools/golden.mjs so the tests follow.
 
 export const UPGRADE_ABSOLUTE_MAX_LEVEL: i32 = 12;
-/// Highest upgrade level in the Rusty Scrapyard, the only zone so far.
-export const UPGRADE_CAP: i32 = 4;
+/// Highest upgrade level by number of open zones, starting at one.
+export const UPGRADE_CAP_BY_ZONE: i32[] = [4, 7, 10, 12];
 export const UPGRADE_COST_GROWTH: f64 = 1.65;
 
 export const TRUCK_BASE_SPEED: f64 = 240;
@@ -37,6 +37,13 @@ export const CRUSHER_X: f64 = 430;
 export const CRUSHER_Y: f64 = 560;
 export const CRUSHER_W: f64 = 110;
 export const CRUSHER_H: f64 = 80;
+/// The second drop-off, in the Industrial Docks. As large as the crusher.
+export const CHUTE_X: f64 = 2490;
+export const CHUTE_Y: f64 = 560;
+
+export const SPEED_STRIP_Y: f64 = 504;
+export const SPEED_STRIP_H: f64 = 190;
+export const SPEED_STRIP_MULT: f64 = 1.35;
 
 export const MEGA_HAUL_BONUS_PER_CAR: f64 = 0.15;
 export const FULL_LOAD_BONUS: f64 = 0.25;

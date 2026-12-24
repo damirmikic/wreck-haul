@@ -29,13 +29,13 @@ export function angleDelta(from: f64, to: f64): f64 {
     return diff;
 }
 
-function clampToYard(value: f64): f64 {
-    return Math.max(EDGE_MARGIN, Math.min(ZONE_SIZE - EDGE_MARGIN, value));
+function clampInside(value: f64, size: f64): f64 {
+    return Math.max(EDGE_MARGIN, Math.min(size - EDGE_MARGIN, value));
 }
 
 export function stepTruck(
     truck: Truck, moveX: f64, moveY: f64, dt: f64, maxSpeed: f64, accel: f64,
-    torqueLevel: i32, towedWeight: f64, speedBoost: f64, dragReduction: f64
+    torqueLevel: i32, towedWeight: f64, speedBoost: f64, dragReduction: f64, worldWidth: f64 = ZONE_SIZE
 ): void {
     truck.prevX = truck.x;
     truck.prevY = truck.y;
@@ -57,8 +57,8 @@ export function stepTruck(
         truck.vy *= limit / speed;
     }
 
-    truck.x = clampToYard(truck.x + truck.vx * dt);
-    truck.y = clampToYard(truck.y + truck.vy * dt);
+    truck.x = clampInside(truck.x + truck.vx * dt, worldWidth);
+    truck.y = clampInside(truck.y + truck.vy * dt, ZONE_SIZE);
 
     if (speed > 18) {
         truck.angle += angleDelta(truck.angle, Math.atan2(truck.vy, truck.vx)) * Math.min(1, 11 * dt);

@@ -18,27 +18,27 @@ export class EconomyTests extends Tests {
             test("upgrade costs", (expect) => {
                 let keys: i32[] = [ENGINE, MAGNET_KEY, CHAIN, CRUSHER];
                 for (let k = 0; k < 4; k++) {
-                    for (let level = 1; level <= 4; level++) {
-                        expect.that(stateAt(level).upgradeCost(keys[k])).is(COSTS[k * 4 + level - 1]);
+                    for (let level = 1; level <= 12; level++) {
+                        expect.that(stateAt(level).upgradeCost(keys[k])).is(COSTS[k * 12 + level - 1]);
                     }
                 }
             });
             test("speed for every truck and engine level", (expect) => {
                 for (let tier = 0; tier < 4; tier++) {
-                    for (let level = 1; level <= 4; level++) {
-                        near(expect, stateAt(level, TIER_CRUSHES[tier]).maxSpeed(), MAX_SPEED[tier * 4 + level - 1]);
+                    for (let level = 1; level <= 12; level++) {
+                        near(expect, stateAt(level, TIER_CRUSHES[tier]).maxSpeed(), MAX_SPEED[tier * 12 + level - 1]);
                     }
                 }
             });
             test("tow capacity for every truck and chain level", (expect) => {
                 for (let tier = 0; tier < 4; tier++) {
-                    for (let level = 1; level <= 4; level++) {
-                        expect.that(<f64>stateAt(level, TIER_CRUSHES[tier]).towCapacity()).is(CAPACITY[tier * 4 + level - 1]);
+                    for (let level = 1; level <= 12; level++) {
+                        expect.that(<f64>stateAt(level, TIER_CRUSHES[tier]).towCapacity()).is(CAPACITY[tier * 12 + level - 1]);
                     }
                 }
             });
             test("acceleration, magnet reach and crusher multiplier", (expect) => {
-                for (let level = 1; level <= 4; level++) {
+                for (let level = 1; level <= 12; level++) {
                     near(expect, stateAt(level).accel(), ACCEL[level - 1]);
                     near(expect, stateAt(level).magnetRadius(), MAGNET[level - 1]);
                     near(expect, stateAt(level).crusherMultiplier(), CRUSHER_MULT[level - 1]);

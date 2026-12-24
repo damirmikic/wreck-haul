@@ -1,5 +1,5 @@
-// Port of ../../src/ui/hud.ts and title.ts, plus the nitro and mute buttons from sfx.ts. The middle gauge
-// shows the tow count here: the web game's gate progress belongs to zones that come later.
+// Port of ../../src/ui/hud.ts and title.ts, plus the nitro and mute buttons. The plate with the tow count
+// beside the mute button is new.
 import { Gradient, GradientStop, Paint } from "rive/paint";
 import { Path } from "rive/path";
 import { drawTruck, Pose } from "./art";
@@ -7,6 +7,7 @@ import { Input, STICK_RADIUS } from "./input";
 import { CENTER, LEFT, Pen, RIGHT, arc, box, fade, shape, verticalGradient, xy } from "./pen";
 import { money } from "./sim";
 import { GameState, TRUCK_TIERS } from "./state";
+import { ZONES } from "./world";
 
 const PLATE_HEIGHT: f64 = 56;
 const NITRO_W: f64 = 84;
@@ -46,7 +47,7 @@ export class Hud {
         this.shade.gradient = Gradient.radial(xy(0, 0), 1, [GradientStop(0, fade(0xFF0F172A, 0.62)), GradientStop(1, fade(0xFF020617, 0.88))]);
     }
 
-    drawBar(pen: Pen, state: GameState, towed: i32, width: f64): void {
+    drawBar(pen: Pen, state: GameState, zone: i32, width: f64): void {
         let w = Math.min(width - 20, 780);
         let h = PLATE_HEIGHT;
         let compact = w < 460;
@@ -81,30 +82,32 @@ export class Hud {
         pen.text(cash, 44.5, h / 2 + 2, cashSize, 900, 0xFF07090D, LEFT);
         pen.text(cash, 43, h / 2, cashSize, 900, 0xFFFDE047, LEFT);
 
-        this.drawTow(pen, state, towed, w * (compact ? 0.51 : 0.47), compact);
+        this.drawGateGauge(pen, state, zone, w * (compact ? 0.51 : 0.47), compact);
         this.drawNextTruck(pen, state, w - 18, compact);
         pen.pop();
     }
 
-    private drawTow(pen: Pen, state: GameState, towed: i32, center: f64, compact: bool): void {
-        let label = compact ? "SCRAPYARD" : "RUSTY SCRAPYARD";
+    private drawGateGauge(pen: Pen, state: GameState, zone: i32, center: f64, compact: bool): void {
+        let name = ZONES[zone].name;
+        let place = "Z" + (zone + 1).toString() + "/" + ZONES.length.toString();
+        let label = compact ? place + " " + name.split(" ")[0] : place + " · " + name;
         let size: f64 = compact ? 10.5 : 12.5;
         pen.text(label, center + 1, 17, size, 900, 0xFF07090D);
         pen.text(label, center, 15.5, size, 900, 0xFFF8FAFC);
 
-        let capacity = state.towCapacity();
-        let full = towed >= capacity;
+        let last = state.unlockedZones >= ZONES.length;
         let gauge: f64 = compact ? 98 : 204;
         let x = center - gauge / 2;
         pen.rect(x, 25, gauge, 10, 0xFF090C11);
         pen.strokeRect(x, 25, gauge, 10, 0xFF334155, 1.5);
-        let slot = (gauge - 2) / <f64>capacity;
-        for (let i = 0; i < towed; i++) {
-            pen.rect(x + 1 + slot * <f64>i, 26, slot - 1.5, 8, full ? 0xFFFFD166 : 0xFFF59E0B);
-            pen.rect(x + 1 + slot * <f64>i, 26, slot - 1.5, 3, fade(0xFFFFFFFF, 0.28));
-        }
-        for (let i = 1; i < capacity; i++) { pen.rect(x + slot * <f64>i, 26, 1.5, 8, 0xFF334155); }
-        pen.text("TOWING " + towed.toString() + "/" + capacity.toString(), center, 45, 9, 800, full ? 0xFFFFD166 : 0xFF94A3B8);
+        let fill = state.zoneProgress * (gauge - 2);
+        pen.rect(x + 1, 26, fill, 8, last ? 0xFF22C55E : ZONES[state.unlockedZones].accent);
+        pen.rect(x + 1, 26, fill, 3, fade(0xFFFFFFFF, 0.28));
+        let ticks = compact ? 5 : 8;
+        for (let i = 1; i < ticks; i++) { pen.rect(x + gauge / <f64>ticks * <f64>i, 26, 1.5, 8, fade(0xFF090C11, 0.55)); }
+        let text = last ? "ALL ZONES UNLOCKED"
+            : "GATE " + (<i32>Math.round(state.zoneProgress * 100)).toString() + "% · " + money(ZONES[state.unlockedZones].unlockCost);
+        pen.text(text, center, 45, compact ? 8 : 9, 800, 0xFF94A3B8);
     }
 
     private drawNextTruck(pen: Pen, state: GameState, right: f64, compact: bool): void {
@@ -197,6 +200,23 @@ export class Hud {
                 pen.stroke(wave, color, 2, true);
             }
         }
+        pen.pop();
+    }
+
+    /// How many wrecks are in tow, on a plate beside the mute button.
+    drawTow(pen: Pen, towed: i32, capacity: i32): void {
+        let full = towed >= capacity;
+        let label = "TOW " + towed.toString() + "/" + capacity.toString();
+        let w = pen.textWidth(label, 13, 900) + 24;
+        pen.push(MUTE_X + MUTE_SIZE + 8, MUTE_Y);
+        let edge = pen.path();
+        plate(edge, 0, 3, w, MUTE_SIZE, 7, 5);
+        pen.fill(edge, 0xFF090B0F);
+        let body = pen.path();
+        plate(body, 0, 0, w, MUTE_SIZE, 7, 5);
+        pen.fillWith(body, this.steel);
+        pen.stroke(body, full ? 0xFFFFD166 : 0xFF64748B, 2);
+        pen.text(label, w / 2, MUTE_SIZE / 2, 13, 900, full ? 0xFFFFD166 : 0xFFE2E8F0);
         pen.pop();
     }
 
