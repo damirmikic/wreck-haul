@@ -1,0 +1,42 @@
+<Rive version="1" kind="fragment">
+    <Artboard defaultStateMachineId="0:7" viewModelId="0:50" viewModelInstanceId="0:51" styleId="0:5" width="960" height="640" name="Main" id="0:2">
+        <LayoutComponentStyle name="Artboard Style" id="0:5"/>
+        <LayoutComponent width="960" height="640" styleId="0:11" name="Root" id="0:10">
+            <LayoutComponentStyle layoutWidthScaleType="fill" layoutHeightScaleType="fill" widthUnitsValue="auto" heightUnitsValue="auto" name="Style" id="0:11"/>
+            <ScriptedLayout scriptAssetId="0:80" name="Game" id="0:12">
+                <FocusData/>
+            </ScriptedLayout>
+        </LayoutComponent>
+        <StateMachine name="SM" id="0:7">
+            <StateMachineLayer name="L" id="0:8">
+                <AnyState/>
+                <ExitState/>
+                <EntryState><StateTransition stateToId="0:13"/></EntryState>
+                <AnimationState animationId="0:6" id="0:13">
+                    <FocusActionTarget targetId="0:12"/>
+                </AnimationState>
+            </StateMachineLayer>
+        </StateMachine>
+        <LinearAnimation duration="60" name="Idle" id="0:6"/>
+    </Artboard>
+    <ViewModel defaultInstanceId="0:51" name="SaveState" id="0:50">
+        <ViewModelPropertyNumber name="cash" id="0:60"/>
+    <ViewModelPropertyNumber name="totalEarned" id="0:61"/>
+    <ViewModelPropertyNumber name="wrecksCrushed" id="0:62"/>
+    <ViewModelPropertyNumber name="magnetLevel" id="0:63"/>
+    <ViewModelPropertyNumber name="chainLevel" id="0:64"/>
+    <ViewModelPropertyNumber name="engineLevel" id="0:65"/>
+    <ViewModelPropertyNumber name="crusherLevel" id="0:66"/>
+    <ViewModelInstance exports="true" name="Instance" id="0:51">
+      <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:60"/>
+      <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:61"/>
+      <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:62"/>
+      <ViewModelInstanceNumber propertyValue="1" viewModelPropertyId="0:63"/>
+      <ViewModelInstanceNumber propertyValue="1" viewModelPropertyId="0:64"/>
+      <ViewModelInstanceNumber propertyValue="1" viewModelPropertyId="0:65"/>
+      <ViewModelInstanceNumber propertyValue="1" viewModelPropertyId="0:66"/>
+    </ViewModelInstance>
+  </ViewModel>
+    <FontAsset file="Montserrat.ttf" exportFlags="1" name="Montserrat" id="0:81"/>
+  <ScriptAsset file="main.as" name="main" id="0:80"/>
+</Rive>

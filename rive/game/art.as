@@ -1,0 +1,279 @@
+// Port of the scrapyard's drawings in ../../src/world/art.ts.
+import { Gradient, GradientStop, Paint } from "rive/paint";
+import { CRUSHER_H, CRUSHER_W, CRUSHER_X, CRUSHER_Y, PAD_COOLDOWN_SEC, PAD_RADIUS, PAD_Y } from "./config";
+import { SEDAN, Wreck } from "./chain";
+import { Pen, arc, box, fade, shape, xy } from "./pen";
+import { Pad } from "./sim";
+import { CHAIN, ENGINE, GameState, MAGNET, TruckTier } from "./state";
+import { COIN, DEBRIS, SMOKE, Vfx } from "./vfx";
+
+const TAU: f64 = Math.PI * 2;
+
+/// Where something is drawn: between two physics steps, not on one.
+export class Pose {
+    constructor(public x: f64, public y: f64, public angle: f64) {}
+}
+
+export function drawCrusher(pen: Pen, slam: f64, hasWrecks: bool, time: f64): void {
+    let x = CRUSHER_X;
+    let y = CRUSHER_Y;
+    let w = CRUSHER_W;
+    let h = CRUSHER_H;
+    pen.rect(x - 4, y + 4, w + 12, h + 10, fade(0xFF000000, 0.42));
+
+    let housing = pen.path();
+    box(housing, x - 8, y - 8, w + 16, h + 16);
+    pen.renderer.save();
+    pen.clip(housing);
+    pen.rect(x - 8, y - 8, w + 16, h + 16, 0xFFF59E0B);
+    let stripes = pen.path();
+    for (let i = -h; i < w + h + 32; i += 20) {
+        let left = x - 8 + i;
+        shape(stripes, [left, y - 8, left + 10, y - 8, left - 14, y + h + 16, left - 24, y + h + 16]);
+    }
+    pen.fill(stripes, 0xFF111827);
+    pen.pop();
+
+    pen.rect(x, y, w, h, 0xFF0F172A);
+    let jaw = 14 + Math.sin(slam * Math.PI) * h * 0.34;
+    pen.rect(x + 2, y + 2, w - 4, jaw, 0xFF475569);
+    pen.rect(x + 2, y + h - 2 - jaw, w - 4, jaw, 0xFF475569);
+    for (let tooth = x + 6; tooth < x + w - 10; tooth += 14) {
+        pen.rect(tooth, y + jaw, 8, 5, 0xFFCBD5E1);
+        pen.rect(tooth, y + h - jaw - 5, 8, 5, 0xFFCBD5E1);
+    }
+    let pulse = 0.5 + 0.5 * Math.sin(time * 6);
+    pen.strokeRect(x, y, w, h, hasWrecks ? fade(0xFFFB923C, 0.55 + pulse * 0.45) : 0xFFEB5E28, hasWrecks ? 3.5 : 2);
+    pen.text("CRUSHER", x + w / 2, y + h / 2, 12, 900, 0xFFF8FAFC);
+
+    if (hasWrecks) {
+        let cy = y - 18 + Math.sin(time * 7) * 4;
+        let half = pen.textWidth("DROP HERE", 11, 800) / 2;
+        pen.text("DROP HERE", x + w / 2, cy, 11, 800, 0xFFFFD166);
+        for (let side: f64 = -1; side <= 1; side += 2) {
+            let cx = x + w / 2 + side * (half + 10);
+            pen.poly([cx - 4, cy - 3, cx + 4, cy - 3, cx, cy + 4], 0xFFFFD166);
+        }
+    }
+}
+
+function drawPadIcon(pen: Pen, key: i32, x: f64, y: f64, color: u32): void {
+    pen.push(x, y);
+    if (key == MAGNET) {
+        let shoe = pen.path();
+        shoe.moveTo(xy(-6, 7));
+        shoe.lineTo(xy(-6, 1));
+        arc(shoe, 0, 1, 6, Math.PI, TAU, false);
+        shoe.lineTo(xy(6, 7));
+        pen.stroke(shoe, color, 2.2, true);
+        pen.rect(-7.5, 5, 3, 3, 0xFFF8FAFC);
+        pen.rect(4.5, 5, 3, 3, 0xFFF8FAFC);
+    } else if (key == CHAIN) {
+        for (let side: f64 = -1; side <= 1; side += 2) { drawLink(pen, side * 3.5, 0, 5, 3, -0.4, color, 2.2); }
+    } else if (key == ENGINE) {
+        pen.poly([2, -7, -4, 1, 0, 1, -2, 7, 4, -1, 0, -1], color);
+    } else {
+        pen.text("$", 0, 0, 13, 900, color);
+    }
+    pen.pop();
+}
+
+/// An oval ring. Scaling the pen would thin its line, so the oval is built from curves.
+function drawLink(pen: Pen, x: f64, y: f64, rx: f64, ry: f64, angle: f64, color: u32, width: f64): void {
+    let k: f64 = 0.5523;
+    let ring = pen.path();
+    ring.moveTo(xy(rx, 0));
+    ring.cubicTo(xy(rx, ry * k), xy(rx * k, ry), xy(0, ry));
+    ring.cubicTo(xy(-rx * k, ry), xy(-rx, ry * k), xy(-rx, 0));
+    ring.cubicTo(xy(-rx, -ry * k), xy(-rx * k, -ry), xy(0, -ry));
+    ring.cubicTo(xy(rx * k, -ry), xy(rx, -ry * k), xy(rx, 0));
+    ring.close();
+    pen.push(x, y, angle);
+    pen.stroke(ring, color, width);
+    pen.pop();
+}
+
+export function drawPad(pen: Pen, pad: Pad, key: i32, state: GameState, time: f64): void {
+    let x = pad.x;
+    let y = PAD_Y;
+    let affordable = state.canAfford(key);
+    let capped = state.isCapped(key);
+
+    if (pad.pulse > 0) { pen.strokeCircle(x, y, PAD_RADIUS + (1 - pad.pulse) * 32, fade(pad.color, pad.pulse * 0.9), 4.5); }
+    if (affordable) {
+        let glow = 0.5 + 0.5 * Math.sin(time * 5.5);
+        pen.strokeCircle(x, y, PAD_RADIUS + 5 + glow * 3, fade(pad.color, 0.22 + glow * 0.25), 3);
+    }
+    let r = PAD_RADIUS * (1 + pad.pulse * 0.1);
+    pen.circle(x + 2, y + 4, PAD_RADIUS, fade(0xFF000000, 0.35));
+    pen.circle(x, y, r, 0xFF1E293B);
+    pen.circle(x, y, r - 4, affordable ? fade(0xFF1E3A34, 0.92) : 0xFF0F172A);
+    pen.strokeCircle(x, y, r, affordable ? pad.color : capped ? 0xFFA855F7 : 0xFF475569, affordable ? 3.5 : 2);
+    if (pad.cooldown > 0) {
+        pen.strokeArc(x, y, r + 4, -Math.PI / 2, -Math.PI / 2 + pad.cooldown / PAD_COOLDOWN_SEC * TAU, 0xFFFFD166, 3.5);
+    }
+
+    drawPadIcon(pen, key, x, y - 20, affordable ? pad.color : 0xFF94A3B8);
+    pen.text(pad.label, x, y - 2, 9, 800, 0xFFF8FAFC);
+    pen.text("Lv." + state.levels[key].toString() + "/4", x, y + 10, 9.5, 700, pad.color);
+    pen.text(capped ? "MAX" : "$" + (<i32>state.upgradeCost(key)).toString(), x, y + 23, 11, 800,
+        capped ? 0xFFC084FC : affordable ? 0xFFFFD166 : 0xFF94A3B8);
+}
+
+export function drawChain(pen: Pen, hitchX: f64, hitchY: f64, chained: Pose[]): void {
+    let fromX = hitchX;
+    let fromY = hitchY;
+    for (let c = 0; c < chained.length; c++) {
+        let dx = chained[c].x - fromX;
+        let dy = chained[c].y - fromY;
+        let angle = Math.atan2(dy, dx);
+        let count = <i32>Math.max(1, Math.floor(Math.hypot(dx, dy) / 11));
+        for (let i = 0; i <= count; i++) {
+            let t = <f64>i / <f64>count;
+            pen.push(fromX + dx * t, fromY + dy * t, angle);
+            pen.ellipse(1, 2, 5.5, 3, 0, fade(0xFF000000, 0.35));
+            drawLink(pen, 0, 0, 5.2, 2.7, 0, i % 2 == 0 ? 0xFF94A3B8 : 0xFFE2E8F0, 2.4);
+            pen.pop();
+        }
+        fromX = chained[c].x;
+        fromY = chained[c].y;
+    }
+}
+
+export function drawWreck(pen: Pen, wreck: Wreck, pose: Pose): void {
+    let type = wreck.type();
+    let w = type.width;
+    let h = type.height;
+    let hw = w / 2;
+    let hh = h / 2;
+    pen.push(pose.x, pose.y, pose.angle);
+    pen.rect(-hw + 3, -hh + 5, w, h, fade(0xFF000000, 0.38));
+    if (wreck.chained) { pen.strokeRect(-hw - 2, -hh - 2, w + 4, h + 4, fade(0xFFFFD166, 0.85), 4); }
+
+    let wheel = Math.min(11, w * 0.24);
+    pen.rect(-hw + 4, -hh - 2.5, wheel, 4, 0xFF111827);
+    pen.rect(hw - 4 - wheel, -hh - 2.5, wheel, 4, 0xFF111827);
+    pen.rect(-hw + 4, hh - 1.5, wheel, 4, 0xFF111827);
+    pen.rect(hw - 4 - wheel, hh - 1.5, wheel, 4, 0xFF111827);
+
+    pen.rect(-hw, -hh, w, h, type.color);
+    pen.rect(-hw + 1, -hh + 1, w - 2, h * 0.28, fade(0xFFFFFFFF, 0.16));
+    pen.rect(-hw + 1, hh - h * 0.25, w - 2, h * 0.24, fade(0xFF000000, 0.2));
+
+    if (wreck.kind == SEDAN) {
+        pen.rect(hw * 0.18, -hh + 3, hw * 0.36, h - 6, 0xFF1E293B);
+        pen.rect(-hw * 0.52, -hh + 3, hw * 0.24, h - 6, 0xFF1E293B);
+        pen.rect(-hw * 0.26, -hh + 3, hw * 0.42, h - 6, fade(0xFFFFFFFF, 0.12));
+    } else {
+        pen.rect(-hw + 3, -hh + 3, w * 0.44, h - 6, 0xFF1F2937);
+        pen.rect(hw * 0.24, -hh + 3, hw * 0.32, h - 6, 0xFF0F172A);
+    }
+    pen.pop();
+}
+
+const BEAM: Paint = new Paint();
+
+export function drawTruck(pen: Pen, pose: Pose, radius: f64, tier: TruckTier, tierIndex: i32, time: f64): void {
+    let scale = tier.bodyScale;
+    let len = radius * 2.35 * scale;
+    let wid = radius * 1.48 * scale;
+    let hl = len / 2;
+    let hw = wid / 2;
+    pen.push(pose.x, pose.y, pose.angle);
+
+    if (BEAM.gradient == null) {
+        BEAM.gradient = Gradient.linear(xy(0, 0), xy(95, 0), [GradientStop(0, fade(0xFFFEF08A, 0.22)), GradientStop(1, 0x00FEF08A)]);
+    }
+    let beam = pen.path();
+    shape(beam, [-2, -hw * 0.65, 95, -hw * 1.55, 95, hw * 1.55, -2, hw * 0.65]);
+    pen.push(hl, 0, 0, scale, 1);
+    pen.fillWith(beam, BEAM);
+    pen.pop();
+
+    pen.rect(-hl + 3, -hw + 5, len, wid, fade(0xFF000000, 0.42));
+
+    let tireL = 12 * scale;
+    let tireW = 5.5 * scale;
+    let axles: f64[] = [hl - tireL - 5, -hl + 5];
+    if (tierIndex >= 2) { axles.push(-hl + 19 * scale); }
+    for (let i = 0; i < axles.length; i++) {
+        pen.rect(axles[i], -hw - tireW + 2, tireL, tireW, 0xFF0F172A);
+        pen.rect(axles[i], hw - 2, tireL, tireW, 0xFF0F172A);
+    }
+
+    pen.rect(-hl, -hw + 1, len * 0.54, wid - 2, 0xFF334155);
+    pen.line(-hl + 4, -hw * 0.48, -2, -hw * 0.25, 0xFF94A3B8, 2.6);
+    pen.line(-hl + 4, hw * 0.48, -2, hw * 0.25, 0xFF94A3B8, 2.6);
+    pen.circle(-hl + 2, 0, 4.5 * scale, fade(0xFF38BDF8, 0.6 + 0.4 * Math.sin(time * 8)));
+
+    pen.rect(-2, -hw, hl + 2, wid, tier.color);
+    pen.rect(-1, -hw + 2, hl, wid * 0.28, fade(0xFFFFFFFF, 0.2));
+    pen.rect(hl * 0.28, -hw + 4, hl * 0.42, wid - 8, 0xFF0F172A);
+    pen.poly([hl * 0.34, -hw + 5, hl * 0.56, -hw + 5, hl * 0.42, hw - 5, hl * 0.3, hw - 5], fade(0xFFBAE6FD, 0.28));
+
+    let flash = Math.sin(time * 12) > 0;
+    pen.rect(hl * 0.04, -hw * 0.55, 5, wid * 0.55, 0xFF1E293B);
+    pen.rect(hl * 0.04, -hw * 0.52, 5, wid * 0.24, flash ? 0xFFFDE047 : 0xFF38BDF8);
+    pen.rect(hl * 0.04, hw * 0.04, 5, wid * 0.24, flash ? 0xFF38BDF8 : 0xFFFDE047);
+
+    pen.rect(hl - 1, -hw + 1, 4 + <f64>tierIndex * 1.5, wid - 2, tierIndex >= 1 ? 0xFFE2E8F0 : 0xFF94A3B8);
+    pen.rect(hl - 2, -hw + 3, 3, 5, 0xFFFEF08A);
+    pen.rect(hl - 2, hw - 8, 3, 5, 0xFFFEF08A);
+    pen.strokeRect(-hl, -hw, len, wid, fade(0xFF000000, 0.65), 2);
+    pen.pop();
+}
+
+export function drawTireMarks(pen: Pen, vfx: Vfx): void {
+    for (let i = 0; i < vfx.tireMarks.length; i++) {
+        let mark = vfx.tireMarks[i];
+        pen.line(mark.x1, mark.y1, mark.x2, mark.y2, fade(0xFF0A0A0C, mark.life / 2.8 * 0.22), 4.5, true);
+    }
+}
+
+export function drawParticles(pen: Pen, vfx: Vfx): void {
+    for (let i = 0; i < vfx.particles.length; i++) {
+        let p = vfx.particles[i];
+        let t = Math.max(0, Math.min(1, p.life / p.maxLife));
+        if (p.kind == SMOKE) {
+            pen.circle(p.x, p.y, p.size, fade(p.color, t * 0.28));
+        } else if (p.kind == COIN) {
+            let squash = 0.45 + 0.55 * Math.abs(Math.cos(p.rotation));
+            pen.ellipse(p.x, p.y, p.size * squash, p.size, 0, fade(0xFFF59E0B, t));
+            pen.ellipse(p.x, p.y, p.size * 0.72 * squash, p.size * 0.72, 0, fade(0xFFFDE047, t));
+        } else if (p.kind == DEBRIS) {
+            pen.push(p.x, p.y, p.rotation);
+            pen.rect(-p.size / 2, -p.size * 0.35, p.size, p.size * 0.7, fade(p.color, t));
+            pen.strokeRect(-p.size / 2, -p.size * 0.35, p.size, p.size * 0.7, fade(0xFF000000, 0.45 * t), 1);
+            pen.pop();
+        } else {
+            pen.circle(p.x, p.y, p.size * (0.5 + 0.5 * t), fade(p.color, t));
+        }
+    }
+}
+
+/// The slowly turning dashed ring that shows the magnet's reach.
+export function drawMagnetRing(pen: Pen, x: f64, y: f64, radius: f64, time: f64): void {
+    let ring = pen.path();
+    let step = 22 / radius;
+    let count = <i32>Math.round(TAU / step);
+    step = TAU / <f64>count;
+    for (let i = 0; i < count; i++) { arc(ring, 0, 0, radius, <f64>i * step, <f64>i * step + 12 / radius); }
+    pen.push(x, y, time * 0.6);
+    pen.stroke(ring, fade(0xFF38BDF8, 0.2), 1.8);
+    pen.pop();
+}
+
+/// An arrow circling the truck that points at something too far to notice.
+export function drawWayfinder(pen: Pen, x: f64, y: f64, targetX: f64, targetY: f64, orbit: f64, color: u32, time: f64): void {
+    let dx = targetX - x;
+    let dy = targetY - y;
+    if (Math.hypot(dx, dy) < orbit + 40) { return; }
+    let angle = Math.atan2(dy, dx);
+    let r = orbit + Math.sin(time * 6) * 4;
+    let arrow = pen.path();
+    shape(arrow, [12, 0, -7, -8, -4, 0, -7, 8]);
+    pen.push(x + Math.cos(angle) * r, y + Math.sin(angle) * r, angle);
+    pen.fill(arrow, color);
+    pen.stroke(arrow, fade(0xFF0F172A, 0.85), 2);
+    pen.pop();
+}

@@ -1,0 +1,289 @@
+// Scrap Hauler on Rive: runs the loop and connects Rive's hooks to the game.
+import { Audio, AudioHandle } from "rive/audio";
+import { PropertyNumber } from "rive/data";
+import { KeyboardEvent, PointerEvent } from "rive/events";
+import { Context, Layout } from "rive/host";
+import { Renderer } from "rive/renderer";
+import { Ring } from "rive/shared";
+import {
+    Pose, drawChain, drawCrusher, drawMagnetRing, drawPad, drawParticles, drawTireMarks, drawTruck, drawWayfinder, drawWreck
+} from "./game/art";
+import { Wreck } from "./game/chain";
+import { CRUSHER_H, CRUSHER_W, CRUSHER_X, CRUSHER_Y, FIXED_DT, MAX_FRAME_DT, MAX_STEPS_PER_FRAME, ZONE_SIZE } from "./game/config";
+import { Ground } from "./game/ground";
+import { Hud } from "./game/hud";
+import { Input } from "./game/input";
+import { Intro } from "./game/intro";
+import { Pen, fade } from "./game/pen";
+import { SAVE_FIELDS, readSave, writeSave } from "./game/save";
+import { Sim } from "./game/sim";
+import { BASS_INTERVAL_SEC, Note, Synth, bassNote, recipe } from "./game/synth";
+import { angleDelta } from "./game/truck";
+
+export class Main extends Layout {
+    private context: Context? = null;
+    private sim: Sim = new Sim();
+    private input: Input = new Input();
+    private intro: Intro = new Intro();
+    private hud: Hud = new Hud();
+    private ground: Ground = new Ground();
+    private pen: Pen = new Pen();
+    private titleOpen: bool = true;
+
+    private width: f64 = 0;
+    private height: f64 = 0;
+    private scale: f64 = 1;
+    private time: f64 = 0;
+    private backlog: f64 = 0;
+    private cameraX: f64 = 600;
+    private cameraY: f64 = 600;
+
+    private saveSlots: PropertyNumber[] = [];
+    private saved: f64[] = [];
+
+    private notes: Ring<Note> = Ring.create<Note>(8192);
+    private audio: AudioHandle? = null;
+    private bassTimer: f64 = 0;
+    private bassStep: i32 = 0;
+
+    override init(context: Context): bool {
+        this.context = context;
+        this.pen.setFont(context.font("Montserrat"));
+        let viewModel = context.viewModel();
+        if (viewModel == null) { return true; }
+        this.saveSlots = [];
+        this.saved = writeSave(this.sim.state);
+        for (let i = 0; i < SAVE_FIELDS.length; i++) {
+            let slot = viewModel.getNumber(SAVE_FIELDS[i]);
+            if (slot != null) { this.saveSlots.push(slot); }
+        }
+        return true;
+    }
+
+    override resize(width: f64, height: f64, scale: f64): void {
+        this.width = width;
+        this.height = height;
+        this.scale = scale;
+    }
+
+    override advance(seconds: f64): bool {
+        let dt = Math.min(Math.max(0, seconds), MAX_FRAME_DT);
+        this.time += dt;
+        this.intro.advance(dt);
+        this.loadSave();
+        if (!this.titleOpen) {
+            this.runSteps(dt);
+            this.playSounds(dt);
+        }
+        this.storeSave();
+        this.followTruck(dt);
+        let context = this.context;
+        if (context != null) { this.ground.prepare(context, this.scale); }
+        return true;
+    }
+
+    private runSteps(dt: f64): void {
+        this.backlog += dt;
+        let steps = 0;
+        // The hair of slack keeps 60 Hz frames, whose length is rounded, at one step each.
+        while (this.backlog >= FIXED_DT - 0.000001 && steps < MAX_STEPS_PER_FRAME) {
+            this.sim.step(this.input.moveX(), this.input.moveY(), this.input.boosting());
+            this.backlog = Math.max(0, this.backlog - FIXED_DT);
+            steps++;
+        }
+        if (steps == MAX_STEPS_PER_FRAME) { this.backlog = 0; }
+        this.sim.shakeTime = Math.max(0, this.sim.shakeTime - dt);
+    }
+
+    // ---- Save ----
+
+    /// Takes over values the host has set. They can arrive at any time after `init`.
+    private loadSave(): void {
+        if (this.saveSlots.length != SAVE_FIELDS.length) { return; }
+        let changed = false;
+        let values: f64[] = [];
+        for (let i = 0; i < this.saveSlots.length; i++) {
+            values.push(this.saveSlots[i].value);
+            if (values[i] != this.saved[i]) { changed = true; }
+        }
+        if (changed) { readSave(this.sim.state, values); }
+    }
+
+    private storeSave(): void {
+        if (this.saveSlots.length != SAVE_FIELDS.length) { return; }
+        this.saved = writeSave(this.sim.state);
+        for (let i = 0; i < this.saveSlots.length; i++) {
+            if (this.saveSlots[i].value != this.saved[i]) { this.saveSlots[i].value = this.saved[i]; }
+        }
+    }
+
+    // ---- Sound ----
+
+    /// Browsers allow sound only after a press, so this waits for the title to be dismissed.
+    private startAudio(): void {
+        if (this.audio == null) { this.audio = Audio.start(() => new Synth(), this.notes); }
+    }
+
+    private playSounds(dt: f64): void {
+        // When no processor runs, the ring fills up and further notes are dropped: the game stays silent.
+        for (let i = 0; i < this.sim.sounds.length; i++) {
+            let notes = recipe(this.sim.sounds[i]);
+            for (let n = 0; n < notes.length; n++) { this.notes.send(notes[n]); }
+        }
+        this.sim.sounds.length = 0;
+        this.bassTimer += dt;
+        if (this.bassTimer >= BASS_INTERVAL_SEC) {
+            this.bassTimer -= BASS_INTERVAL_SEC;
+            this.notes.send(bassNote(this.bassStep++));
+        }
+    }
+
+    // ---- Input ----
+
+    private startGame(): void {
+        this.titleOpen = false;
+        this.backlog = 0;
+        this.startAudio();
+    }
+
+    override keyboardEvent(event: KeyboardEvent): bool {
+        if (this.intro.key(event.phase)) { return true; }
+        if (this.titleOpen && event.phase == "down") { this.startGame(); }
+        if (event.phase != "repeat") { this.input.key(<i32>event.key, event.phase == "down"); }
+        return true;
+    }
+
+    override pointerDown(event: PointerEvent): void {
+        event.hit();
+        if (this.intro.blocking()) {
+            this.intro.skip();
+        } else if (this.titleOpen) {
+            this.startGame();
+        } else {
+            let x = <f64>event.position.x;
+            let y = <f64>event.position.y;
+            this.input.press(<i32>event.id, x, y, this.hud.onNitro(x, y, this.width, this.height));
+        }
+    }
+
+    override pointerMove(event: PointerEvent): void {
+        this.input.move(<i32>event.id, <f64>event.position.x, <f64>event.position.y);
+    }
+
+    override pointerUp(event: PointerEvent): void { this.input.release(<i32>event.id); }
+
+    override pointerExit(event: PointerEvent): void { this.input.release(<i32>event.id); }
+
+    // ---- Drawing ----
+
+    private poseBetween(prevX: f64, prevY: f64, prevAngle: f64, x: f64, y: f64, angle: f64): Pose {
+        let t = this.titleOpen ? 1 : this.backlog / FIXED_DT;
+        return new Pose(prevX + (x - prevX) * t, prevY + (y - prevY) * t, prevAngle + angleDelta(prevAngle, angle) * t);
+    }
+
+    private truckPose(): Pose {
+        let truck = this.sim.truck;
+        return this.poseBetween(truck.prevX, truck.prevY, truck.prevAngle, truck.x, truck.y, truck.angle);
+    }
+
+    private wreckPose(wreck: Wreck): Pose {
+        if (!wreck.chained) { return new Pose(wreck.x, wreck.y, wreck.angle); }
+        return this.poseBetween(wreck.prevX, wreck.prevY, wreck.prevAngle, wreck.x, wreck.y, wreck.angle);
+    }
+
+    private followTruck(dt: f64): void {
+        let pose = this.truckPose();
+        let follow = 1 - Math.exp(-8 * dt);
+        this.cameraX += (keepInYard(pose.x, this.width) - this.cameraX) * follow;
+        this.cameraY += (keepInYard(pose.y, this.height) - this.cameraY) * follow;
+    }
+
+    override draw(renderer: Renderer): void {
+        let pen = this.pen;
+        pen.begin(renderer);
+        pen.rect(0, 0, this.width, this.height, 0xFF14171C);
+        this.drawWorld(pen);
+        if (!this.titleOpen) { this.hud.drawStick(pen, this.input); }
+        this.hud.drawBar(pen, this.sim.state, this.sim.chained.length, this.width);
+        this.hud.drawNitro(pen, this.sim.nitro, this.sim.boosting, this.width, this.height);
+        if (this.titleOpen) { this.hud.drawTitle(pen, this.sim.state, this.width, this.height, this.time); } else { this.drawHint(pen); }
+        if (this.intro.visible()) { this.intro.draw(pen, this.width, this.height); }
+    }
+
+    private drawWorld(pen: Pen): void {
+        let sim = this.sim;
+        let shaking = sim.shakeTime > 0;
+        let shakeX = shaking ? (Math.random() - 0.5) * 2 * sim.shakeSize : 0;
+        let shakeY = shaking ? (Math.random() - 0.5) * 2 * sim.shakeSize : 0;
+        pen.push(this.width / 2 - this.cameraX + shakeX, this.height / 2 - this.cameraY + shakeY);
+        this.ground.draw(pen);
+        drawTireMarks(pen, sim.vfx);
+        drawCrusher(pen, sim.vfx.slam, sim.chained.length > 0, this.time);
+        for (let key = 0; key < sim.pads.length; key++) { drawPad(pen, sim.pads[key], key, sim.state, this.time); }
+
+        let pose = this.truckPose();
+        let tier = sim.state.tier();
+        drawMagnetRing(pen, pose.x, pose.y, sim.state.magnetRadius() + sim.truck.radius, this.time);
+        let links: Pose[] = [];
+        for (let i = 0; i < sim.chained.length; i++) { links.push(this.wreckPose(sim.chained[i])); }
+        drawChain(pen, pose.x - Math.cos(pose.angle) * tier.hitchOffset, pose.y - Math.sin(pose.angle) * tier.hitchOffset, links);
+        for (let i = 0; i < sim.zone.wrecks.length; i++) { drawWreck(pen, sim.zone.wrecks[i], this.wreckPose(sim.zone.wrecks[i])); }
+        drawTruck(pen, pose, sim.truck.radius, tier, sim.state.tierIndex(), this.time);
+        this.drawGuide(pen, pose, tier.bodyScale);
+        drawParticles(pen, sim.vfx);
+
+        for (let i = 0; i < sim.feedbacks.length; i++) {
+            let feedback = sim.feedbacks[i];
+            let left = feedback.life / feedback.maxLife;
+            pen.text(feedback.text, feedback.x + 1.5, feedback.y + 1.5, 15, 900, fade(0xFF000000, 0.72 * left));
+            pen.text(feedback.text, feedback.x, feedback.y, 15, 900, fade(feedback.color, left));
+        }
+        pen.pop();
+    }
+
+    /// Points at the crusher when there is something to deliver, else at the nearest wreck.
+    private drawGuide(pen: Pen, truck: Pose, bodyScale: f64): void {
+        let sim = this.sim;
+        let towed = sim.chained.length;
+        let crusherX = CRUSHER_X + CRUSHER_W / 2;
+        let crusherY = CRUSHER_Y + CRUSHER_H / 2;
+        if (towed > 0) {
+            let offScreen = Math.abs(crusherX - this.cameraX) > this.width * 0.45 || Math.abs(crusherY - this.cameraY) > this.height * 0.45;
+            if (offScreen || towed >= sim.state.towCapacity()) {
+                drawWayfinder(pen, truck.x, truck.y, crusherX, crusherY, 58 * bodyScale, 0xFFFFD166, this.time);
+            }
+            return;
+        }
+        let nearest: Wreck? = null;
+        let nearestDistance: f64 = Infinity;
+        for (let i = 0; i < sim.zone.wrecks.length; i++) {
+            let wreck = sim.zone.wrecks[i];
+            let distance = Math.hypot(wreck.x - truck.x, wreck.y - truck.y);
+            if (distance < nearestDistance) {
+                nearestDistance = distance;
+                nearest = wreck;
+            }
+        }
+        if (nearest != null && (sim.state.wrecksCrushed < 6 || nearestDistance > Math.min(this.width, this.height) * 0.48)) {
+            drawWayfinder(pen, truck.x, truck.y, nearest.x, nearest.y, 54 * bodyScale, 0xFF38BDF8, this.time);
+        }
+    }
+
+    private drawHint(pen: Pen): void {
+        let state = this.sim.state;
+        let towed = this.sim.chained.length;
+        if (towed >= state.towCapacity()) {
+            this.hud.drawHint(pen, "CHAIN FULL: HAUL TO THE CRUSHER!", 0xFFFFD166, this.width, this.height);
+        } else if (towed == 0 && state.wrecksCrushed == 0) {
+            this.hud.drawHint(pen, "DRIVE NEAR WRECKS TO MAGNET-LOCK THEM!", 0xFF38BDF8, this.width, this.height);
+        } else if (state.cash >= 30 && state.levels[0] + state.levels[1] + state.levels[2] + state.levels[3] == 4) {
+            this.hud.drawHint(pen, "DRIVE OVER A GLOWING PAD TO UPGRADE!", 0xFF2ECC71, this.width, this.height);
+        }
+    }
+}
+
+/// Where the camera may look along one axis so that the view stays inside the yard.
+function keepInYard(target: f64, view: f64): f64 {
+    let low = Math.min(view / 2, ZONE_SIZE / 2);
+    return Math.max(low, Math.min(Math.max(low, ZONE_SIZE - view / 2), target));
+}
