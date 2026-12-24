@@ -6,15 +6,16 @@ import { Context, Layout } from "rive/host";
 import { Renderer } from "rive/renderer";
 import { Ring } from "rive/shared";
 import {
-    Pose, drawChain, drawCrate, drawCrusher, drawDizzy, drawDrone, drawDronePad, drawMagnetRing, drawPad, drawParticles, drawRival, drawRocketPad, drawTireMarks, drawTruck,
+    Pose, drawChain, drawCrate, drawCrusher, drawDizzy, drawDrone, drawDronePad, drawLaunch, drawMagnetRing, drawPad, drawParticles, drawRival, drawRocketPad, drawTireMarks, drawTruck,
     drawWayfinder, drawWreck
 } from "./game/art";
+import { PLAYED } from "./game/balance";
 import { Wreck } from "./game/chain";
 import { FIXED_DT, MAX_FRAME_DT, MAX_STEPS_PER_FRAME, ZONE_SIZE } from "./game/config";
 import { Ground } from "./game/ground";
 import { Rival } from "./game/rivals";
-import { Hud, KEEP_ROAMING, PRESTIGE } from "./game/hud";
-import { Input } from "./game/input";
+import { Hud, KEEP_ROAMING, NO_BUTTON, PRESTIGE } from "./game/hud";
+import { Input, KEY_ENTER, KEY_ESCAPE } from "./game/input";
 import { Intro } from "./game/intro";
 import { Pen, fade } from "./game/pen";
 import { SAVE_FIELDS, readSave, writeSave } from "./game/save";
@@ -25,7 +26,7 @@ import { ZONES, dropOffs, nearestDropOff } from "./game/world";
 
 export class Main extends Layout {
     private context: Context? = null;
-    private sim: Sim = new Sim();
+    private sim: Sim = new Sim(PLAYED);
     private input: Input = new Input();
     private intro: Intro = new Intro();
     private hud: Hud = new Hud();
@@ -164,7 +165,15 @@ export class Main extends Layout {
 
     override keyboardEvent(event: KeyboardEvent): bool {
         if (this.intro.key(event.phase)) { return true; }
-        if (this.titleOpen && event.phase == "down") { this.startGame(); }
+        if (event.phase == "down") {
+            if (this.titleOpen) {
+                this.startGame();
+            } else if (this.sim.launching()) {
+                this.sim.skipLaunch();
+            } else if (this.sim.victory) {
+                this.answerVictory(event.key == KEY_ENTER ? PRESTIGE : event.key == KEY_ESCAPE ? KEEP_ROAMING : NO_BUTTON);
+            }
+        }
         if (event.phase != "repeat") { this.input.key(<i32>event.key, event.phase == "down"); }
         return true;
     }
@@ -180,6 +189,10 @@ export class Main extends Layout {
             let y = <f64>event.position.y;
             if (this.sim.victory) {
                 this.answerVictory(this.hud.victoryButton(x, y, this.width, this.height));
+                return;
+            }
+            if (this.sim.launching()) {
+                this.sim.skipLaunch();
                 return;
             }
             if (this.hud.onMute(x, y)) {
@@ -247,9 +260,10 @@ export class Main extends Layout {
         this.hud.drawBar(pen, this.sim.state, this.sim.truckZone(), this.width);
         this.hud.drawNitro(pen, this.sim.nitro, this.sim.boosting, this.width, this.height);
         this.hud.drawMute(pen, this.sim.state.muted);
+        this.hud.drawGoal(pen, this.sim.state, this.width);
         this.hud.drawTow(pen, this.sim.chained.length, this.sim.state.towCapacity());
         if (this.titleOpen) { this.hud.drawTitle(pen, this.sim.state, this.width, this.height, this.time); } else { this.drawHint(pen); }
-        if (this.sim.victory) { this.hud.drawVictory(pen, this.sim.state, this.width, this.height); }
+        if (this.sim.victory) { this.hud.drawVictory(pen, this.sim.state, this.sim.result(), this.width, this.height); }
         if (this.intro.visible()) { this.intro.draw(pen, this.width, this.height); }
     }
 
@@ -295,6 +309,7 @@ export class Main extends Layout {
         if (sim.stun > 0) { drawDizzy(pen, pose, this.time); }
         this.drawGuide(pen, pose, tier.bodyScale);
         drawParticles(pen, sim.vfx);
+        if (sim.launching()) { drawLaunch(pen, sim.rocketPad, sim.launchTime); }
 
         for (let i = 0; i < sim.feedbacks.length; i++) {
             let feedback = sim.feedbacks[i];

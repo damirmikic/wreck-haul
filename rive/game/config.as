@@ -2,9 +2,6 @@
 // here, and run tools/golden.mjs so the tests follow.
 
 export const UPGRADE_ABSOLUTE_MAX_LEVEL: i32 = 12;
-/// Highest upgrade level by number of open zones, starting at one.
-export const UPGRADE_CAP_BY_ZONE: i32[] = [4, 7, 10, 12];
-export const UPGRADE_COST_GROWTH: f64 = 1.65;
 
 export const TRUCK_BASE_SPEED: f64 = 240;
 export const TRUCK_SPEED_GAIN: f64 = 24;
@@ -58,7 +55,6 @@ export const FIXED_DT: f64 = 1.0 / 60.0;
 export const MAX_FRAME_DT: f64 = 0.1;
 export const MAX_STEPS_PER_FRAME: i32 = 8;
 
-export const DRONE_COSTS: f64[] = [8000, 32000, 95000];
 export const DRONE_PAD_X: f64 = 740;
 export const DRONE_PAD_Y: f64 = 590;
 export const DRONE_PAD_COOLDOWN_SEC: f64 = 0.8;
@@ -75,7 +71,6 @@ export const CRATE_RESPAWN_MIN_SEC: f64 = 10;
 export const CRATE_RESPAWN_MAX_SEC: f64 = 16;
 
 export const ROCKET_STAGES: string[] = ["ROCKET FRAME", "THRUSTERS", "LAUNCH CORE"];
-export const ROCKET_COSTS: f64[] = [15000, 45000, 120000];
 /// Each prestige makes the next rocket this many times as expensive.
 export const ROCKET_COST_GROWTH: f64 = 1.6;
 export const ROCKET_PAD_X: f64 = 600;

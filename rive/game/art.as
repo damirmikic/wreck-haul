@@ -1,7 +1,8 @@
 // Port of the scrapyard's drawings in ../../src/world/art.ts.
 import { Gradient, GradientStop, Paint } from "rive/paint";
-import { CRATE_SIZE, CRUSHER_H, CRUSHER_W, DRONE_COSTS, PAD_COOLDOWN_SEC, PAD_RADIUS, PAD_Y, ROCKET_STAGES, UPGRADE_ABSOLUTE_MAX_LEVEL } from "./config";
+import { CRATE_SIZE, CRUSHER_H, CRUSHER_W, PAD_COOLDOWN_SEC, PAD_RADIUS, PAD_Y, ROCKET_STAGES, UPGRADE_ABSOLUTE_MAX_LEVEL } from "./config";
 import { BUS, CONTAINER, FORKLIFT, HUMVEE, MUSCLE, PICKUP, SEDAN, TANK, Wreck } from "./chain";
+import { GOLD_MEDAL, SILVER } from "./balance";
 import { Drone } from "./drones";
 import { Pen, arc, box, fade, shape, xy } from "./pen";
 import { Rival } from "./rivals";
@@ -127,7 +128,7 @@ export function drawPad(pen: Pen, pad: Pad, key: i32, state: GameState, time: f6
 export function drawDronePad(pen: Pen, pad: Pad, state: GameState, time: f64): void {
     let x = pad.x;
     let y = pad.y;
-    let maxed = state.helperDrones >= DRONE_COSTS.length;
+    let maxed = state.helperDrones >= state.balance.droneCosts.length;
     let affordable = state.canAffordDrone();
     if (pad.pulse > 0) { pen.strokeCircle(x, y, pad.radius + (1 - pad.pulse) * 28, fade(pad.color, pad.pulse), 4); }
     if (affordable) {
@@ -139,8 +140,8 @@ export function drawDronePad(pen: Pen, pad: Pad, state: GameState, time: f64): v
     pen.rect(x - 8, y - 24, 16, 10, affordable ? pad.color : 0xFF94A3B8);
     pen.circle(x, y - 19, 2.5, 0xFFFDE047);
     pen.text(pad.label, x, y - 3, 9, 800, 0xFFF8FAFC);
-    pen.text(state.helperDrones.toString() + "/" + DRONE_COSTS.length.toString(), x, y + 9, 9.5, 700, pad.color);
-    pen.text(maxed ? "MAX" : money(DRONE_COSTS[state.helperDrones]), x, y + 22, 10.5, 800,
+    pen.text(state.helperDrones.toString() + "/" + state.balance.droneCosts.length.toString(), x, y + 9, 9.5, 700, pad.color);
+    pen.text(maxed ? "MAX" : money(state.balance.droneCosts[state.helperDrones]), x, y + 22, 10.5, 800,
         maxed ? 0xFFC084FC : affordable ? 0xFFFFD166 : 0xFF94A3B8);
 }
 
@@ -153,6 +154,43 @@ export function drawRocket(pen: Pen, stage: i32): void {
         pen.poly([6, -2, 12, 4, 6, 4], 0xFFEF4444);
     }
     if (stage >= 3) { pen.poly([0, -22, -6, -12, 6, -12], 0xFFFACC15); }
+}
+
+/// The finished rocket taking off from its pad, `time` seconds after the launch.
+export function drawLaunch(pen: Pen, pad: Pad, time: f64): void {
+    let base = pad.y - 4;
+    for (let i = 0; i < 26; i++) {
+        let age = time - <f64>i * 0.13;
+        if (age <= 0 || age > 2.2) { continue; }
+        let born = time - age;
+        let spread = age * 46 + 10;
+        let y = base + 12 - climb(born) + Math.sin(<f64>i * 1.9) * spread * 0.4;
+        pen.circle(pad.x + Math.cos(<f64>i * 2.4) * spread, y, 9 + age * 17, fade(i % 3 == 0 ? 0xFFFDBA74 : 0xFFCBD5E1, 0.5 * (1 - age / 2.2)));
+    }
+    let size = 1.5 + Math.min(1.2, climb(time) / 260);
+    let tremble = time < LIFT_OFF_SEC ? Math.sin(time * 90) * 1.2 : 0;
+    pen.push(pad.x + tremble, base - climb(time), 0, size, size);
+    let flame = Math.min(1, time / LIFT_OFF_SEC) * (22 + Math.sin(time * 47) * 5);
+    pen.poly([-9, 7, 9, 7, 0, 9 + flame], 0xFFF97316);
+    pen.poly([-5, 7, 5, 7, 0, 8 + flame * 0.6], 0xFFFDE047);
+    drawRocket(pen, ROCKET_STAGES.length);
+    pen.pop();
+}
+
+const LIFT_OFF_SEC: f64 = 1;
+
+/// How high the rocket is, `time` seconds after the launch.
+function climb(time: f64): f64 { return time <= LIFT_OFF_SEC ? 0 : 75 * (time - LIFT_OFF_SEC) * (time - LIFT_OFF_SEC); }
+
+/// A medal on its ribbon, centred on the origin.
+export function drawMedal(pen: Pen, medal: i32): void {
+    let color: u32 = medal == GOLD_MEDAL ? 0xFFFACC15 : medal == SILVER ? 0xFFCBD5E1 : 0xFFD97745;
+    pen.poly([-15, -26, -4, -26, 5, -8, -5, -4], 0xFF38BDF8);
+    pen.poly([15, -26, 4, -26, -5, -8, 5, -4], 0xFF0284C7);
+    pen.circle(0, 6, 18, 0xFF07090D);
+    pen.circle(0, 6, 16.5, color);
+    pen.strokeCircle(0, 6, 12.5, fade(0xFF000000, 0.3), 1.5);
+    pen.star(0, 6, 8.5, fade(0xFF111827, 0.75));
 }
 
 export function drawRocketPad(pen: Pen, pad: Pad, state: GameState, time: f64): void {
@@ -174,14 +212,14 @@ export function drawRocketPad(pen: Pen, pad: Pad, state: GameState, time: f64): 
         pen.alpha(0.35);
         drawRocket(pen, ROCKET_STAGES.length);
         pen.pop();
-    } else {
+    } else if (!done) {
         drawRocket(pen, state.rocketStage);
     }
     pen.pop();
-    pen.text(done ? "PRESTIGE" : pad.label, x, y + 4, 9.5, 900, 0xFFFEF08A);
-    pen.text(done ? "DRIVE ON TO LAUNCH" : "Stage " + state.rocketStage.toString() + "/" + ROCKET_STAGES.length.toString(),
+    pen.text(done ? "LAUNCHED!" : pad.label, x, y + 4, 9.5, 900, 0xFFFEF08A);
+    pen.text(done ? "DRIVE ON FOR" : "Stage " + state.rocketStage.toString() + "/" + ROCKET_STAGES.length.toString(),
         x, y + 16, done ? 7.5 : 9, 700, 0xFF94A3B8);
-    pen.text(done ? "READY!" : money(state.rocketCost()), x, y + 29, 11, 900, done ? 0xFF4ADE80 : affordable ? 0xFFFFD166 : 0xFF94A3B8);
+    pen.text(done ? "RESULTS" : money(state.rocketCost()), x, y + 29, 11, 900, done ? 0xFF4ADE80 : affordable ? 0xFFFFD166 : 0xFF94A3B8);
 }
 
 export function drawDrone(pen: Pen, drone: Drone, pose: Pose, carried: Pose?, time: f64): void {

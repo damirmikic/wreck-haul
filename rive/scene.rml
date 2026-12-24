@@ -33,6 +33,8 @@
     <ViewModelPropertyNumber name="helperDrones" id="0:70"/>
     <ViewModelPropertyNumber name="prestigeLevel" id="0:71"/>
     <ViewModelPropertyNumber name="megaProjectStage" id="0:72"/>
+    <ViewModelPropertyNumber name="runSeconds" id="0:73"/>
+    <ViewModelPropertyNumber name="biggestHaul" id="0:74"/>
     <ViewModelInstance exports="true" name="Instance" id="0:51">
       <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:60"/>
       <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:61"/>
@@ -47,6 +49,8 @@
       <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:70"/>
       <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:71"/>
       <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:72"/>
+      <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:73"/>
+      <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:74"/>
     </ViewModelInstance>
   </ViewModel>
     <FontAsset file="Montserrat.ttf" exportFlags="1" name="Montserrat" id="0:81"/>

@@ -1,3 +1,4 @@
+import { WEB } from "../game/balance";
 import { Expect, Tests } from "rive/test";
 import { near } from "./helpers";
 import { CHUTE_PAYOUTS, GATES, RIVAL_CHUTE, SPEED_STRIP, ZONE_CAPS, ZONE_RULES } from "./golden";
@@ -5,13 +6,14 @@ import { WRECK_TYPES, Wreck } from "../game/chain";
 import { WRECKS_PER_ZONE, ZONE_SIZE } from "../game/config";
 import { ENGINE, GameState } from "../game/state";
 import { SFX_UNLOCK, Sim } from "../game/sim";
-import { World, ZONES, onSpeedStrip } from "../game/world";
+import { World, onSpeedStrip } from "../game/world";
 
 /// A game with this many zones open and every rival parked.
 function openGame(zones: i32): Sim {
     let sim = new Sim();
     sim.state.unlockedZones = zones;
     sim.restore();
+    sim.world.crates = [];
     for (let i = 0; i < sim.rivals.length; i++) { sim.rivals[i].stun = 1000000; }
     return sim;
 }
@@ -46,8 +48,8 @@ export class ZoneTests extends Tests {
             test("prices, goals and wrecks of all four", (expect) => {
                 for (let zone = 0; zone < 4; zone++) {
                     let row = zone * 12;
-                    expect.that(ZONES[zone].unlockCost).is(ZONE_RULES[row]);
-                    expect.that(ZONES[zone].crushesToUnlock).is(ZONE_RULES[row + 1]);
+                    expect.that(WEB.gateEarnings[zone]).is(ZONE_RULES[row]);
+                    expect.that(WEB.gateCrushes[zone]).is(ZONE_RULES[row + 1]);
                     for (let i = 0; i < 2; i++) {
                         let type = WRECK_TYPES[zone * 2 + i];
                         let at = row + 2 + i * 5;

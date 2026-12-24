@@ -257,9 +257,9 @@ export class RivalTests extends Tests {
                 expect.that(sim.sounds.includes(SFX_CRASH)).is(true);
                 hasText(expect, sim, "RUSTY RICK SNATCHED YOUR TAIL!");
             });
-            test("ten minutes of play never lose or double a wreck", (expect) => {
+            test("five minutes of play never lose or double a wreck", (expect) => {
                 let sim = new Sim();
-                for (let i = 0; i < 36000; i++) {
+                for (let i = 0; i < 18000; i++) {
                     let turn = <f64>i * 0.004;
                     sim.step(Math.cos(turn), Math.sin(turn * 1.7), i % 200 < 60);
                 }

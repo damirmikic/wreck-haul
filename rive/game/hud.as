@@ -3,10 +3,11 @@
 import { Gradient, GradientStop, Paint } from "rive/paint";
 import { Path } from "rive/path";
 import { PRESTIGE_BONUS } from "./config";
-import { drawRocket, drawTruck, Pose } from "./art";
+import { drawMedal, drawRocket, drawTruck, Pose } from "./art";
+import { BRONZE, Balance, GOLD_MEDAL, NO_MEDAL, SILVER } from "./balance";
 import { Input, STICK_RADIUS } from "./input";
 import { CENTER, LEFT, Pen, RIGHT, arc, box, fade, shape, verticalGradient, xy } from "./pen";
-import { money } from "./sim";
+import { RunResult, clock, money } from "./sim";
 import { GameState, PRESTIGE_SKINS, TRUCK_TIERS } from "./state";
 import { ZONES } from "./world";
 
@@ -17,10 +18,11 @@ const MUTE_X: f64 = 12;
 const MUTE_Y: f64 = 76;
 const MUTE_SIZE: f64 = 38;
 const CARD_W: f64 = 360;
-const CARD_H: f64 = 338;
-const VICTORY_H: f64 = 404;
-const VICTORY_BUTTON_Y: f64 = 294;
-const KEEP_BUTTON_Y: f64 = 350;
+const CARD_H: f64 = 374;
+const GOAL_W: f64 = 126;
+const VICTORY_H: f64 = 414;
+const VICTORY_BUTTON_Y: f64 = 304;
+const KEEP_BUTTON_Y: f64 = 360;
 
 // What `victoryButton` finds.
 export const NO_BUTTON: i32 = 0;
@@ -122,7 +124,7 @@ export class Hud {
         let ticks = compact ? 5 : 8;
         for (let i = 1; i < ticks; i++) { pen.rect(x + gauge / <f64>ticks * <f64>i, 26, 1.5, 8, fade(0xFF090C11, 0.55)); }
         let text = last ? "ALL ZONES UNLOCKED"
-            : "GATE " + (<i32>Math.round(state.zoneProgress * 100)).toString() + "% · " + money(ZONES[state.unlockedZones].unlockCost);
+            : "GATE " + (<i32>Math.round(state.zoneProgress * 100)).toString() + "% · " + money(state.balance.gateEarnings[state.unlockedZones]);
         pen.text(text, center, 45, compact ? 8 : 9, 800, 0xFF94A3B8);
     }
 
@@ -236,6 +238,25 @@ export class Hud {
         pen.pop();
     }
 
+    /// The run's clock over the six steps to the launch, in the right corner under the bar.
+    drawGoal(pen: Pen, state: GameState, width: f64): void {
+        if (state.balance.runMinutes == 0) { return; }
+        pen.push(width - MUTE_X - GOAL_W, MUTE_Y);
+        let edge = pen.path();
+        plate(edge, 0, 3, GOAL_W, MUTE_SIZE, 7, 5);
+        pen.fill(edge, 0xFF090B0F);
+        let body = pen.path();
+        plate(body, 0, 0, GOAL_W, MUTE_SIZE, 7, 5);
+        pen.fillWith(body, this.steel);
+        pen.stroke(body, 0xFF64748B, 2);
+        pen.push(20, 24);
+        drawRocket(pen, 3);
+        pen.pop();
+        pen.text(clock(state.runSeconds), 40, 13.5, 14, 900, state.rocketDone() ? 0xFF4ADE80 : 0xFFF8FAFC, LEFT);
+        for (let i = 0; i < 6; i++) { pen.rect(40 + <f64>i * 13, 25, 10, 6, i < state.goalSteps() ? 0xFFFACC15 : 0xFF0C1017); }
+        pen.pop();
+    }
+
     drawStick(pen: Pen, input: Input): void {
         if (!input.stickActive()) { return; }
         let dx = input.currentX - input.originX;
@@ -317,52 +338,57 @@ export class Hud {
         pen.text("SCRAP HAULER", middle, 111, 34, 900, 0xFFFDE047);
         pen.text("MAGNET · CRUSH · OUT-RAM RIVALS", middle, 143, 11, 800, 0xFF38BDF8, CENTER, 1.6);
 
-        pen.rect(22, 162, CARD_W - 44, 74, 0xFF0C1017);
-        pen.strokeRect(22, 162, CARD_W - 44, 74, 0xFF334155, 1);
-        this.hintRow(pen, middle, 184, ["WASD", "ARROWS", "DRAG"], "Steer Rig");
-        this.hintRow(pen, middle, 213, ["SPACE", "SHIFT"], "Nitro Boost & Ram Rivals");
+        pen.text("Open all 4 zones and launch the Scrap Rocket.", middle, 166, 12, 700, 0xFFE2E8F0);
+        let minutes = state.balance.runMinutes;
+        if (minutes > 0) { pen.text("One run takes about " + minutes.toString() + " minutes.", middle, 183, 12, 700, 0xFFFDE047); }
 
-        this.bigButton(pen, 258);
+        pen.rect(22, 198, CARD_W - 44, 74, 0xFF0C1017);
+        pen.strokeRect(22, 198, CARD_W - 44, 74, 0xFF334155, 1);
+        this.hintRow(pen, middle, 220, ["WASD", "ARROWS", "DRAG"], "Steer Rig");
+        this.hintRow(pen, middle, 249, ["SPACE", "SHIFT"], "Nitro Boost & Ram Rivals");
+
+        this.bigButton(pen, 294);
         let started = state.wrecksCrushed > 0 || state.cash > 0 || state.prestigeLevel > 0;
         let label = started ? "CONTINUE HAULING" : "START ENGINE";
         let half = pen.textWidth(label, 17, 900) / 2;
         let x = middle + 10;
-        pen.text(label, x, 282, 17, 900, 0xFF111827);
-        pen.poly([x - half - 22, 275, x - half - 9, 282, x - half - 22, 289], 0xFF111827);
+        pen.text(label, x, 318, 17, 900, 0xFF111827);
+        pen.poly([x - half - 22, 311, x - half - 9, 318, x - half - 22, 325], 0xFF111827);
         this.endCard(pen);
     }
 
-    drawVictory(pen: Pen, state: GameState, width: f64, height: f64): void {
+    drawVictory(pen: Pen, state: GameState, result: RunResult, width: f64, height: f64): void {
         this.beginCard(pen, VICTORY_H, this.victoryMetal, 0xFFFACC15, width, height);
         let middle = CARD_W / 2;
-        pen.push(middle, 48, 0, 1.3, 1.3);
-        drawRocket(pen, 3);
+        let medal = state.balance.medal(result.seconds);
+        pen.push(middle, 47, 0, 1.15, 1.15);
+        if (medal == NO_MEDAL) { drawRocket(pen, 3); } else { drawMedal(pen, medal); }
         pen.pop();
-        pen.text("SCRAP ROCKET LAUNCHED!", middle, 78, 22, 900, 0xFFFDE047);
-        pen.text("All 4 zones conquered & Scrap Rocket complete.", middle, 101, 12, 600, 0xFF94A3B8);
+        pen.text("SCRAP ROCKET LAUNCHED!", middle, 92, 22, 900, 0xFFFDE047);
+        pen.text(medalText(state.balance, medal), middle, 113, 12, 700, 0xFFE2E8F0);
 
-        pen.rect(22, 118, CARD_W - 44, 78, 0xFF0C1017);
-        pen.strokeRect(22, 118, CARD_W - 44, 78, 0xFF334155, 1);
-        this.tally(pen, 136, "WRECKS CRUSHED", money(state.wrecksCrushed).substring(1), 0xFFF8FAFC);
-        this.tally(pen, 157, "RUN CASH EARNED", money(state.totalEarned), 0xFFFDE047);
-        this.tally(pen, 178, "MULTIPLIER", "×" + oneDecimal(state.prestigeMultiplier()), 0xFFF8FAFC);
+        pen.rect(22, 128, CARD_W - 44, 98, 0xFF0C1017);
+        pen.strokeRect(22, 128, CARD_W - 44, 98, 0xFF334155, 1);
+        this.tally(pen, 146, "RUN TIME", clock(result.seconds), 0xFF4ADE80);
+        this.tally(pen, 167, "WRECKS CRUSHED", money(result.wrecks).substring(1), 0xFFF8FAFC);
+        this.tally(pen, 188, "TOTAL EARNED", money(result.earned), 0xFFFDE047);
+        this.tally(pen, 209, "BIGGEST HAUL", money(result.haul), 0xFFFDE047);
 
         let next = state.prestigeLevel + 1;
-        pen.rect(22, 210, CARD_W - 44, 70, fade(0xFFFACC15, 0.1));
-        pen.strokeRect(22, 210, CARD_W - 44, 70, 0xFFF59E0B, 1);
-        pen.text("PRESTIGE " + next.toString() + " REWARDS", middle, 226, 13, 900, 0xFFFDE047);
-        pen.text("Permanent ×" + oneDecimal(1 + <f64>next * PRESTIGE_BONUS) + " Cash + " + PRESTIGE_SKINS[min(next, PRESTIGE_SKINS.length) - 1] + " Rig Skin",
-            middle, 246, 11.5, 700, 0xFFE2E8F0);
-        pen.text("Resets cash, zones, drones & pads", middle, 264, 10, 600, 0xFF94A3B8);
+        pen.rect(22, 238, CARD_W - 44, 54, fade(0xFFFACC15, 0.1));
+        pen.strokeRect(22, 238, CARD_W - 44, 54, 0xFFF59E0B, 1);
+        pen.text("Next run: ×" + oneDecimal(1 + <f64>next * PRESTIGE_BONUS) + " Cash + " + PRESTIGE_SKINS[min(next, PRESTIGE_SKINS.length) - 1] + " Rig Skin",
+            middle, 256, 12, 800, 0xFFFDE047);
+        pen.text(state.balance.runMinutes > 0 ? "Stars last for this visit" : "Resets cash, zones, drones & pads", middle, 275, 10, 600, 0xFF94A3B8);
 
         this.bigButton(pen, VICTORY_BUTTON_Y);
-        pen.text("PRESTIGE: NEW CONTRACT", middle + 10, VICTORY_BUTTON_Y + 24, 14, 900, 0xFF111827);
-        pen.star(middle + 10 - pen.textWidth("PRESTIGE: NEW CONTRACT", 14, 900) / 2 - 14, VICTORY_BUTTON_Y + 24, 8, 0xFF111827);
+        pen.text("PLAY AGAIN", middle + 10, VICTORY_BUTTON_Y + 24, 14, 900, 0xFF111827);
+        pen.star(middle + 10 - pen.textWidth("PLAY AGAIN", 14, 900) / 2 - 14, VICTORY_BUTTON_Y + 24, 8, 0xFF111827);
         let keep = pen.path();
         plate(keep, 22, KEEP_BUTTON_Y, CARD_W - 44, 34, 7, 5);
         pen.fill(keep, 0xFF283548);
         pen.stroke(keep, 0xFF64748B, 2);
-        pen.text("KEEP FREE-ROAMING", middle, KEEP_BUTTON_Y + 17, 12, 900, 0xFFE2E8F0);
+        pen.text("KEEP DRIVING", middle, KEEP_BUTTON_Y + 17, 12, 900, 0xFFE2E8F0);
         this.endCard(pen);
     }
 
@@ -406,6 +432,12 @@ export class Hud {
         }
         pen.text(action, x + 6, y, 11.5, 700, 0xFFCBD5E1, LEFT);
     }
+}
+
+function medalText(balance: Balance, medal: i32): string {
+    if (medal == GOLD_MEDAL) { return "GOLD MEDAL · done within " + clock(balance.medalSeconds[0]); }
+    if (medal == SILVER) { return "SILVER MEDAL · gold needs " + clock(balance.medalSeconds[0]); }
+    return medal == BRONZE ? "BRONZE MEDAL · silver needs " + clock(balance.medalSeconds[1]) : "All 4 zones conquered.";
 }
 
 function shortMoney(value: f64, compact: bool): string {

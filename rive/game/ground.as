@@ -153,7 +153,7 @@ function drawGate(pen: Pen, state: GameState): void {
     pen.rect(x - half, 548, half * 2, 66, fade(0xFF0F172A, 0.92));
     pen.strokeRect(x - half, 548, half * 2, 66, next.accent, 2.5);
     pen.text(title, x, 570, 12, 800, 0xFFF8FAFC);
-    pen.text("Progress " + (<i32>Math.round(state.zoneProgress * 100)).toString() + "% · " + money(next.unlockCost) + " Earned", x, 592, 11, 700, 0xFFFFD166);
+    pen.text("Progress " + (<i32>Math.round(state.zoneProgress * 100)).toString() + "% · " + money(state.balance.gateEarnings[state.unlockedZones]) + " Earned", x, 592, 11, 700, 0xFFFFD166);
 }
 
 function speckle(random: Mulberry, a: Path, b: Path, count: i32, threshold: f64, size: f64, w: f64, h: f64): void {

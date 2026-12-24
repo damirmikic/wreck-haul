@@ -6,6 +6,7 @@ export const KEY_A: i32 = 65;
 export const KEY_D: i32 = 68;
 export const KEY_S: i32 = 83;
 export const KEY_W: i32 = 87;
+export const KEY_ESCAPE: i32 = 256;
 export const KEY_ENTER: i32 = 257;
 export const KEY_RIGHT: i32 = 262;
 export const KEY_LEFT: i32 = 263;

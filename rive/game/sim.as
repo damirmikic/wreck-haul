@@ -5,6 +5,7 @@ import {
     NITRO_DRAG_REDUCTION, NITRO_SPEED_MULT, PAD_COOLDOWN_SEC,
     PAD_PULSE_SEC, PAD_RADIUS, PAD_Y, ROCKET_COOLDOWN_SEC, ROCKET_PAD_RADIUS, ROCKET_PAD_X, ROCKET_PAD_Y, ROCKET_STAGES, SPEED_STRIP_MULT, ZONE_SIZE
 } from "./config";
+import { Balance, WEB } from "./balance";
 import { Wreck, collectWrecks, stepChain } from "./chain";
 import { Delivery, Drone, createDrones, newDrone, updateDrones } from "./drones";
 import { Rival, RivalEvents, syncRivals, updateRivals } from "./rivals";
@@ -22,6 +23,11 @@ export const SFX_RAM_LOST: i32 = 5;
 export const SFX_BUMP: i32 = 6;
 export const SFX_CRASH: i32 = 7;
 export const SFX_UNLOCK: i32 = 8;
+export const SFX_LAUNCH: i32 = 9;
+
+/// How long the rocket's flight plays before the results, and how much of it must be seen before a press skips it.
+export const LAUNCH_SEC: f64 = 4.6;
+const LAUNCH_MIN_SEC: f64 = 1.5;
 
 const GOLD: u32 = 0xFFFACC15;
 const HIT_STOP_SEC: f64 = 0.045;
@@ -50,6 +56,11 @@ export class Pad {
     }
 }
 
+/// What a run came to when its rocket was launched.
+export class RunResult {
+    constructor(public seconds: f64, public wrecks: f64, public earned: f64, public haul: f64) {}
+}
+
 /// Text that floats up from where something happened.
 export class Feedback {
     life: f64;
@@ -74,6 +85,9 @@ export class Sim extends RivalEvents {
     rocketPad: Pad = new Pad("SCRAP ROCKET", GOLD, ROCKET_PAD_X, ROCKET_PAD_Y, ROCKET_PAD_RADIUS);
     /// Set when the victory screen should open. Whoever shows it clears it again.
     victory: bool = false;
+    /// Seconds since the rocket was launched, while its flight plays.
+    launchTime: f64 = -1;
+    private launched: RunResult? = null;
     feedbacks: Feedback[] = [];
     /// Sounds started since the owner last emptied this.
     sounds: i32[] = [];
@@ -93,8 +107,9 @@ export class Sim extends RivalEvents {
     private hitStop: f64 = 0;
     private bumpSoundGap: f64 = 0;
 
-    constructor() {
+    constructor(balance: Balance = WEB) {
         super();
+        this.state = new GameState(balance);
         syncRivals(this.rivals, this.state.unlockedZones);
     }
 
@@ -123,6 +138,7 @@ export class Sim extends RivalEvents {
         this.state.prestige();
         this.restore();
         this.victory = false;
+        this.launched = null;
         this.truck = new Truck(600, 600);
         this.nitro = 1;
         this.sounds.push(SFX_UNLOCK);
@@ -130,8 +146,36 @@ export class Sim extends RivalEvents {
         this.feedbacks.push(new Feedback(this.truck.x, this.truck.y - 44, "PRESTIGE " + this.state.prestigeLevel.toString() + " STARTED!", GOLD, 2));
     }
 
+    launching(): bool { return this.launchTime >= 0; }
+
+    /// The finished run's numbers. A game loaded after its launch has only the save to go by.
+    result(): RunResult {
+        let launched = this.launched;
+        if (launched != null) { return launched; }
+        let state = this.state;
+        return new RunResult(state.runSeconds, state.wrecksCrushed, state.totalEarned, state.biggestHaul);
+    }
+
+    /// Goes straight to the results, unless the launch has only just begun.
+    skipLaunch(): void { if (this.launchTime >= LAUNCH_MIN_SEC) { this.endLaunch(); } }
+
+    private endLaunch(): void {
+        this.launchTime = -1;
+        this.victory = true;
+    }
+
     step(moveX: f64, moveY: f64, wantsBoost: bool): void {
         let dt = FIXED_DT;
+        if (!this.state.rocketDone()) { this.state.runSeconds += dt; }
+        if (this.launching()) {
+            this.launchTime += dt;
+            if (this.launchTime >= LAUNCH_SEC) { this.endLaunch(); }
+            // Nobody rams the truck while the player only watches.
+            this.invulnerable = Math.max(this.invulnerable, 1);
+            moveX = 0;
+            moveY = 0;
+            wantsBoost = false;
+        }
         if (this.hitStop > 0) {
             this.hitStop = Math.max(0, this.hitStop - dt);
             return;
@@ -249,6 +293,7 @@ export class Sim extends RivalEvents {
 
         let payout = Math.round(value * state.crusherMultiplier() * combo);
         this.earn(payout);
+        state.noteHaul(payout);
         this.nitro = Math.min(1, this.nitro + <f64>count * NITRO_CRUSH_REFILL);
         this.sounds.push(SFX_CRUSH);
 
@@ -341,7 +386,7 @@ export class Sim extends RivalEvents {
         let entered = inside && !this.onRocketPad;
         this.onRocketPad = inside;
         if (state.rocketDone()) {
-            if (entered) { this.victory = true; }
+            if (entered && !this.launching()) { this.victory = true; }
             return;
         }
         if (!inside || pad.cooldown > 0 || !state.tryBuildRocket()) { return; }
@@ -352,8 +397,10 @@ export class Sim extends RivalEvents {
             done ? "ROCKET LAUNCHED!" : "BUILT: " + ROCKET_STAGES[state.rocketStage - 1] + "!", GOLD, 1.5));
         if (!done) { return; }
         this.vfx.upgradeBurst(pad.x, pad.y, GOLD);
-        this.shake(11, 0.4);
-        this.victory = true;
+        this.sounds.push(SFX_LAUNCH);
+        this.shake(6, LAUNCH_SEC * 0.7);
+        this.launched = new RunResult(state.runSeconds, state.wrecksCrushed, state.totalEarned, state.biggestHaul);
+        this.launchTime = 0;
     }
 
     // ---- What the rivals do ----
@@ -423,6 +470,13 @@ export function money(value: f64): string {
         out += digits.charAt(i);
     }
     return "$" + out;
+}
+
+/// "12:34"
+export function clock(seconds: f64): string {
+    let whole = <i32>Math.floor(seconds);
+    let rest = whole % 60;
+    return (whole / 60).toString() + ":" + (rest < 10 ? "0" : "") + rest.toString();
 }
 
 function twoDecimals(value: f64): string {

@@ -12,14 +12,14 @@ const SPAWN_MARGIN: f64 = 90;
 const SPAWN_TRIES: i32 = 18;
 
 export class ZoneDef {
-    constructor(public name: string, public accent: u32, public unlockCost: f64, public crushesToUnlock: f64) {}
+    constructor(public name: string, public accent: u32) {}
 }
 
 export const ZONES: ZoneDef[] = [
-    new ZoneDef("RUSTY SCRAPYARD", 0xFFD97706, 0, 0),
-    new ZoneDef("DESERT HIGHWAY", 0xFFF59E0B, 3000, 90),
-    new ZoneDef("INDUSTRIAL DOCKS", 0xFF38BDF8, 38000, 210),
-    new ZoneDef("BONEYARD PROVING GROUNDS", 0xFF84CC16, 280000, 360)
+    new ZoneDef("RUSTY SCRAPYARD", 0xFFD97706),
+    new ZoneDef("DESERT HIGHWAY", 0xFFF59E0B),
+    new ZoneDef("INDUSTRIAL DOCKS", 0xFF38BDF8),
+    new ZoneDef("BONEYARD PROVING GROUNDS", 0xFF84CC16)
 ];
 
 /// A place that crushes wrecks for cash.

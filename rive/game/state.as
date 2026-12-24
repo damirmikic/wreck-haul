@@ -1,9 +1,9 @@
 // Port of ../../src/state.ts.
 import {
-    CHAIN_BASE_CAPACITY, CHAIN_MAX_CAPACITY, CRUSHER_MULT_PER_LEVEL, DRONE_COSTS, MAGNET_BASE_RADIUS, MAGNET_GROWTH_RATE,
-    MAGNET_MAX_BONUS_RADIUS, NITRO_DRAIN_PER_SEC, NITRO_PASSIVE_REFILL_PER_SEC, PRESTIGE_BONUS, ROCKET_COSTS, ROCKET_COST_GROWTH, TRUCK_ACCEL_GAIN, TRUCK_BASE_ACCEL, TRUCK_BASE_SPEED, TRUCK_SPEED_GAIN,
-    UPGRADE_CAP_BY_ZONE, UPGRADE_COST_GROWTH
+    CHAIN_BASE_CAPACITY, CHAIN_MAX_CAPACITY, CRUSHER_MULT_PER_LEVEL, MAGNET_BASE_RADIUS, MAGNET_GROWTH_RATE,
+    MAGNET_MAX_BONUS_RADIUS, NITRO_DRAIN_PER_SEC, NITRO_PASSIVE_REFILL_PER_SEC, PRESTIGE_BONUS, ROCKET_COST_GROWTH, TRUCK_ACCEL_GAIN, TRUCK_BASE_ACCEL, TRUCK_BASE_SPEED, TRUCK_SPEED_GAIN
 } from "./config";
+import { Balance, WEB } from "./balance";
 import { ZONES } from "./world";
 
 // Upgrades, in the order their pads stand from left to right.
@@ -60,6 +60,12 @@ export class GameState {
     /// Stages of the rocket that are built.
     rocketStage: i32 = 0;
     muted: bool = false;
+    /// Seconds played until the rocket was launched.
+    runSeconds: f64 = 0;
+    /// Most cash one delivery has paid.
+    biggestHaul: f64 = 0;
+
+    constructor(public balance: Balance = WEB) {}
 
     tierIndex(): i32 {
         for (let i = TRUCK_TIERS.length - 1; i > 0; i--) {
@@ -105,10 +111,15 @@ export class GameState {
         return PRESTIGE_COLORS[min(this.prestigeLevel, PRESTIGE_COLORS.length) - 1];
     }
 
-    rocketDone(): bool { return this.rocketStage >= ROCKET_COSTS.length; }
+    rocketDone(): bool { return this.rocketStage >= this.balance.rocketCosts.length; }
+
+    /// How many of the run's six steps are done: three gates, then three stages of the rocket.
+    goalSteps(): i32 { return this.unlockedZones - 1 + this.rocketStage; }
+
+    noteHaul(payout: f64): void { this.biggestHaul = Math.max(this.biggestHaul, payout); }
 
     /// Price of the next stage. Ask only while the rocket is unfinished.
-    rocketCost(): f64 { return Math.round(ROCKET_COSTS[this.rocketStage] * Math.pow(ROCKET_COST_GROWTH, <f64>this.prestigeLevel)); }
+    rocketCost(): f64 { return Math.round(this.balance.rocketCosts[this.rocketStage] * Math.pow(ROCKET_COST_GROWTH, <f64>this.prestigeLevel)); }
 
     canAffordRocket(): bool { return !this.rocketDone() && this.cash >= this.rocketCost(); }
 
@@ -129,6 +140,8 @@ export class GameState {
         this.zoneProgress = 0;
         this.helperDrones = 0;
         this.rocketStage = 0;
+        this.runSeconds = 0;
+        this.biggestHaul = 0;
         this.levels = [1, 1, 1, 1];
         this.addons = [0, 0, 0, 0];
     }
@@ -147,12 +160,12 @@ export class GameState {
     nitroRefill(): f64 { return NITRO_PASSIVE_REFILL_PER_SEC * (1 + <f64>this.addons[TURBO] * 0.35); }
 
     upgradeCost(key: i32): f64 {
-        return Math.round(BASE_COSTS[key] * Math.pow(UPGRADE_COST_GROWTH, <f64>(this.levels[key] - 1)));
+        return Math.round(BASE_COSTS[key] * Math.pow(this.balance.upgradeGrowth, <f64>(this.levels[key] - 1)));
     }
 
     isCapped(key: i32): bool { return this.levels[key] >= this.upgradeCap(); }
 
-    upgradeCap(): i32 { return UPGRADE_CAP_BY_ZONE[this.unlockedZones - 1]; }
+    upgradeCap(): i32 { return this.balance.upgradeCaps[this.unlockedZones - 1]; }
 
     /// Counts crushed wrecks towards the next gate. True if that opened it; a gate also needs its cash earned.
     advanceGate(crushed: i32): bool {
@@ -160,19 +173,21 @@ export class GameState {
             this.zoneProgress = 1;
             return false;
         }
-        let next = ZONES[this.unlockedZones];
-        this.zoneProgress = Math.min(1, this.zoneProgress + <f64>crushed * (1 / next.crushesToUnlock));
-        if (this.zoneProgress < 1 || this.totalEarned < next.unlockCost) { return false; }
+        this.zoneProgress = Math.min(1, this.zoneProgress + <f64>crushed * (1 / this.balance.gateCrushes[this.unlockedZones]));
+        if (this.zoneProgress < 1 || this.totalEarned < this.balance.gateEarnings[this.unlockedZones]) { return false; }
         this.unlockedZones++;
         this.zoneProgress = this.unlockedZones >= ZONES.length ? 1 : 0;
         return true;
     }
 
-    canAffordDrone(): bool { return this.helperDrones < DRONE_COSTS.length && this.cash >= DRONE_COSTS[this.helperDrones]; }
+    canAffordDrone(): bool {
+        let costs = this.balance.droneCosts;
+        return this.helperDrones < costs.length && this.cash >= costs[this.helperDrones];
+    }
 
     tryBuyDrone(): bool {
         if (!this.canAffordDrone()) { return false; }
-        this.cash -= DRONE_COSTS[this.helperDrones++];
+        this.cash -= this.balance.droneCosts[this.helperDrones++];
         return true;
     }
 

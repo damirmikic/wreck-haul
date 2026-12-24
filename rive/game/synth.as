@@ -1,7 +1,7 @@
 // Port of ../../src/audio/sfx.ts: every sound is generated, there are no audio files.
 import { AudioProcessor } from "rive/audio";
 import { Ring } from "rive/shared";
-import { SFX_BUMP, SFX_CRASH, SFX_CRUSH, SFX_LOCK, SFX_NITRO, SFX_RAM_LOST, SFX_RAM_WON, SFX_UNLOCK } from "./sim";
+import { SFX_BUMP, SFX_CRASH, SFX_CRUSH, SFX_LAUNCH, SFX_LOCK, SFX_NITRO, SFX_RAM_LOST, SFX_RAM_WON, SFX_UNLOCK } from "./sim";
 
 const SINE: i32 = 0;
 const SQUARE: i32 = 1;
@@ -46,6 +46,8 @@ export function recipe(sound: i32): Note[] {
         chime.jumps = true;
         return [note(SAW, 165, 42, 0.18, 0.14, 0.2, 0.21), chime];
     }
+    // A low rumble with a rising whine. The web game has no launch to take it from.
+    if (sound == SFX_LAUNCH) { return [note(SAW, 38, 72, 3.2, 0.15, 3.8, 3.9), note(SAW, 41, 90, 3.2, 0.1, 3.8, 3.9), note(TRIANGLE, 110, 620, 3.4, 0.05, 3.8, 3.9, 0.8)]; }
     if (sound == SFX_BUMP) { return [note(SAW, 220, 70, 0.09, 0.11, 0.11, 0.12)]; }
     if (sound == SFX_CRASH) { return [note(SAW, 135, 32, 0.28, 0.18, 0.3, 0.32)]; }
     if (sound == SFX_RAM_WON || sound == SFX_RAM_LOST) {

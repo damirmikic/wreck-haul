@@ -91,7 +91,7 @@ export class ScreenTests extends Tests {
             });
             test("damaged values fall back to playable ones", (expect) => {
                 let state = new GameState();
-                let bad: f64[] = [NaN, -5, Infinity, 0, 99, 2.7, NaN, NaN, 9, 7, 50, 1000, 8];
+                let bad: f64[] = [NaN, -5, Infinity, 0, 99, 2.7, NaN, NaN, 9, 7, 50, 1000, 8, NaN, -3];
                 expect.that(bad.length).is(SAVE_FIELDS.length);
                 readSave(state, bad);
                 expect.that(state.cash).is(0);

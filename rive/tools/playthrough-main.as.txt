@@ -1,0 +1,60 @@
+// Stands in for main.as while tools/playthrough.mjs times whole runs. It plays without drawing and logs what happens.
+// The .txt ending keeps it out of the game itself.
+import { Layout } from "rive/host";
+import { PLAYED } from "./game/balance";
+import { Sim } from "./game/sim";
+import { AutoPlayer, SKILLED, SLOWER } from "./tests/autoplayer";
+
+const STEPS_PER_FRAME: i32 = 600;
+const LIMIT_SEC: f64 = 2400;
+/// Two at each pace, so every seed gives four different runs.
+const RUNS: i32 = 4;
+
+export class Main extends Layout {
+    private run: i32 = 0;
+    private player: AutoPlayer = new AutoPlayer(new Sim(PLAYED), SKILLED);
+    private zones: i32 = 1;
+    private stage: i32 = 0;
+    private spent: i32 = 0;
+
+    private bought(): i32 {
+        let state = this.player.sim.state;
+        return state.levels[0] + state.levels[1] + state.levels[2] + state.levels[3] - 4 + state.helperDrones + state.rocketStage;
+    }
+
+    private say(what: string): void {
+        let state = this.player.sim.state;
+        console.log("RUN " + this.run.toString() + " " + this.player.pace.name + " " + what + " " + (<i32>state.runSeconds).toString()
+            + " " + (<i64>state.wrecksCrushed).toString() + " " + (<i64>state.totalEarned).toString() + " " + (<i64>state.biggestHaul).toString());
+    }
+
+    override advance(seconds: f64): bool {
+        for (let i = 0; i < STEPS_PER_FRAME && this.run < RUNS; i++) {
+            let sim = this.player.sim;
+            let state = sim.state;
+            this.player.step();
+            sim.sounds.length = 0;
+            if (state.unlockedZones != this.zones) {
+                this.zones = state.unlockedZones;
+                this.say("zone" + this.zones.toString());
+            }
+            if (this.bought() != this.spent) {
+                this.spent = this.bought();
+                this.say("buy");
+            }
+            if (state.rocketStage != this.stage) {
+                this.stage = state.rocketStage;
+                this.say("stage" + this.stage.toString());
+            }
+            if (sim.victory || state.runSeconds > LIMIT_SEC) {
+                this.say(sim.victory ? "end" : "stuck");
+                this.run++;
+                this.player = new AutoPlayer(new Sim(PLAYED), this.run % 2 == 0 ? SKILLED : SLOWER);
+                this.zones = 1;
+                this.stage = 0;
+                this.spent = 0;
+            }
+        }
+        return true;
+    }
+}

@@ -13,6 +13,7 @@ function parkRival(sim: Sim): void { sim.rivals[0].stun = 1000000; }
 function emptyYard(): Sim {
     let sim = new Sim();
     sim.world.wrecks = [];
+    sim.world.crates = [];
     parkRival(sim);
     return sim;
 }
@@ -70,6 +71,8 @@ export class SimTests extends Tests {
             test("tow a wreck, crush it, cash goes up and a new wreck arrives", (expect) => {
                 let sim = new Sim();
                 parkRival(sim);
+                // Smashing one on the way would pay.
+                sim.world.crates = [];
                 expect.that(sim.world.wrecks.length).is(WRECKS_PER_ZONE);
                 // Up and to the right, so the way there never crosses the crusher.
                 let target = sim.world.wrecks[0];

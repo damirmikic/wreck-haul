@@ -78,8 +78,9 @@ export class RocketTests extends Tests {
                 idle(sim, 55);
                 expect.that(sim.state.rocketStage).is(3);
                 expect.that(sim.state.cash).is(20000);
-                expect.that(sim.victory).is(true);
                 saw(expect, sim, "ROCKET LAUNCHED!");
+                idle(sim, 320);
+                expect.that(sim.victory).is(true);
             });
             test("after closing it, only driving onto the pad again shows it", (expect) => {
                 let sim = launchSite(0);
