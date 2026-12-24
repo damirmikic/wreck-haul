@@ -1,13 +1,21 @@
 # Publishing on Rive Realm: what it takes
 
 From the docs of Rive CLI 1.16.0 (`publish-realm.md`, `publishing.md`), read on 2026-12-24. Realm's own limits are fetched
-when publishing, so the numbers can change. Nothing has been published.
+when publishing, so the numbers can change.
+
+**Live since 2026-12-24:** https://rive.app/realm/posts/scrap-hauler-060fbp
+
+- Update it: `rive rive --publish=realm --whats-new="what changed"`. It goes live at once at the same link. `realm.titleId` in
+  `rive.yaml` names the title; without it, the command makes a second one.
+- See its status: `rive --list-published=realm`.
+- Take it down: the CLI has no command for it (`--unpublish` is for web pages only).
+- Checked signed out in Chrome, at desktop and phone size: it loads, plays, takes keys and touch, and has sound.
 
 | Topic | Requirement | This game |
 | --- | --- | --- |
 | Account | `rive login`; an account without a Workspace gets a Free one | done |
 | Plan | Free allows 50 pushes and publishes a month together, and adds the Rive splash screen | fine; the splash shows on Free |
-| Review | none for a game: it "goes live at once". Only ads are reviewed | be sure before publishing |
+| Review | none for a game: it "goes live at once". Only ads are reviewed | went live at once |
 | Scripts | AnimaScript only | passes |
 | Title, category | title up to 100 characters; category `game` | "Scrap Hauler", `game`, in `rive.yaml` |
 | Description | optional, up to 500 characters | in `rive.yaml`, 186 characters |
