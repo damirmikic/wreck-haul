@@ -4,3 +4,10 @@ scripting: wasm
 logs:
   file: build/rive.log
   problems: build/problems.log
+# What `rive rive --publish=realm` would send. Publishing puts the game live at once, so only on the owner's word.
+realm:
+  title: Scrap Hauler
+  category: game
+  description: "Tow wrecks with your magnet, crush them for cash and out-ram rival haulers across four zones. Upgrade your truck, hire drones and launch the Scrap Rocket. One run takes about 15 minutes."
+  cover: ../store-assets/cover-1920x1080.jpg
+  controls: [keyboard, touch]
