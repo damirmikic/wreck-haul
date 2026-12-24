@@ -1,7 +1,7 @@
 // Port of ../../src/audio/sfx.ts: every sound is generated, there are no audio files.
 import { AudioProcessor } from "rive/audio";
 import { Ring } from "rive/shared";
-import { SFX_CRUSH, SFX_LOCK, SFX_NITRO } from "./sim";
+import { SFX_BUMP, SFX_CRASH, SFX_CRUSH, SFX_LOCK, SFX_NITRO, SFX_RAM_LOST, SFX_RAM_WON } from "./sim";
 
 const SINE: i32 = 0;
 const SQUARE: i32 = 1;
@@ -45,6 +45,12 @@ export function recipe(sound: i32): Note[] {
         let chime = note(SINE, 660, 990, 0.06, 0.08, 0.18, 0.19, 0.04);
         chime.jumps = true;
         return [note(SAW, 165, 42, 0.18, 0.14, 0.2, 0.21), chime];
+    }
+    if (sound == SFX_BUMP) { return [note(SAW, 220, 70, 0.09, 0.11, 0.11, 0.12)]; }
+    if (sound == SFX_CRASH) { return [note(SAW, 135, 32, 0.28, 0.18, 0.3, 0.32)]; }
+    if (sound == SFX_RAM_WON || sound == SFX_RAM_LOST) {
+        let won = sound == SFX_RAM_WON;
+        return [note(TRIANGLE, 125, 34, 0.16, 0.22, 0.18, 0.19), note(SQUARE, won ? 540 : 210, won ? 820 : 95, 0.14, 0.1, 0.16, 0.17)];
     }
     let chord: f64[] = [440, 554.37, 659.25];
     let notes: Note[] = [];

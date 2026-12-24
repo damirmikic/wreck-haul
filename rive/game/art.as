@@ -3,9 +3,10 @@ import { Gradient, GradientStop, Paint } from "rive/paint";
 import { CRUSHER_H, CRUSHER_W, CRUSHER_X, CRUSHER_Y, PAD_COOLDOWN_SEC, PAD_RADIUS, PAD_Y } from "./config";
 import { SEDAN, Wreck } from "./chain";
 import { Pen, arc, box, fade, shape, xy } from "./pen";
+import { Rival } from "./rivals";
 import { Pad } from "./sim";
 import { CHAIN, ENGINE, GameState, MAGNET, TruckTier } from "./state";
-import { COIN, DEBRIS, SMOKE, Vfx } from "./vfx";
+import { COIN, DEBRIS, SHOCKWAVE_SEC, SMOKE, Vfx } from "./vfx";
 
 const TAU: f64 = Math.PI * 2;
 
@@ -223,6 +224,68 @@ export function drawTruck(pen: Pen, pose: Pose, radius: f64, tier: TruckTier, ti
     pen.pop();
 }
 
+/// The line a rival or drone tows with, dashed.
+function dashedLine(pen: Pen, x1: f64, y1: f64, x2: f64, y2: f64, dash: f64, gap: f64, color: u32, width: f64): void {
+    let length = Math.hypot(x2 - x1, y2 - y1);
+    if (length < 0.01) { return; }
+    let dx = (x2 - x1) / length;
+    let dy = (y2 - y1) / length;
+    let dashes = pen.path();
+    for (let at: f64 = 0; at < length; at += dash + gap) {
+        let end = Math.min(length, at + dash);
+        dashes.moveTo(xy(x1 + dx * at, y1 + dy * at));
+        dashes.lineTo(xy(x1 + dx * end, y1 + dy * end));
+    }
+    pen.stroke(dashes, color, width);
+}
+
+export function drawRival(pen: Pen, rival: Rival, pose: Pose, carried: Pose[], time: f64): void {
+    let fromX = pose.x - Math.cos(pose.angle) * 24;
+    let fromY = pose.y - Math.sin(pose.angle) * 24;
+    for (let i = 0; i < carried.length; i++) {
+        dashedLine(pen, fromX, fromY, carried[i].x, carried[i].y, 7, 4, rival.color, 3);
+        fromX = carried[i].x;
+        fromY = carried[i].y;
+    }
+
+    let len = rival.radius * 2.3;
+    let wid = rival.radius * 1.45;
+    let hl = len / 2;
+    let hw = wid / 2;
+    pen.push(pose.x, pose.y, pose.angle);
+    pen.rect(-hl + 3, -hw + 5, len, wid, fade(0xFF000000, 0.42));
+    for (let side = 0; side < 2; side++) {
+        let y = side == 0 ? -hw - 3.5 : hw - 1.5;
+        pen.rect(hl - 16, y, 11, 5, 0xFF0F172A);
+        pen.rect(-hl + 5, y, 11, 5, 0xFF0F172A);
+    }
+    pen.rect(-hl, -hw + 1, len * 0.52, wid - 2, 0xFF1F2937);
+    pen.rect(-2, -hw, hl + 2, wid, rival.color);
+    pen.rect(hl * 0.28, -hw + 4, hl * 0.4, wid - 8, 0xFF0F172A);
+    pen.rect(hl * 0.02, -hw * 0.45, 5, wid * 0.45, Math.sin(time * 14 + <f64>rival.id * 2) > 0 ? 0xFFEF4444 : 0xFFFEF08A);
+    pen.rect(hl - 1, -hw + 1, 4, wid - 2, 0xFFCBD5E1);
+    pen.strokeRect(-hl, -hw, len, wid, 0xFF0F172A, 2);
+    pen.pop();
+
+    if (rival.stun > 0) {
+        pen.text("STUNNED!", pose.x, pose.y - 34, 11, 900, 0xFFFDE047);
+        return;
+    }
+    let label = rival.hunting ? rival.name + " STEALING!" : rival.name + " (" + carried.length.toString() + "/" + rival.capacity.toString() + ")";
+    let half = pen.textWidth(label, 10, 800) / 2 + 5;
+    pen.rect(pose.x - half, pose.y - 37, half * 2, 15, rival.hunting ? fade(0xFF7F1D1D, 0.9) : fade(0xFF0F172A, 0.8));
+    pen.text(label, pose.x, pose.y - 29.5, 10, 800, rival.hunting ? 0xFFFEF08A : rival.color);
+}
+
+/// Stars circling the player's truck while it is stunned.
+export function drawDizzy(pen: Pen, truck: Pose, time: f64): void {
+    for (let i = 0; i < 3; i++) {
+        let angle = time * 7 + <f64>i * TAU / 3;
+        pen.circle(truck.x + Math.cos(angle) * 22, truck.y - 26 + Math.sin(angle) * 7, 3.5, 0xFFFDE047);
+    }
+    pen.text("STUNNED!", truck.x, truck.y - 42, 11, 900, 0xFFF87171);
+}
+
 export function drawTireMarks(pen: Pen, vfx: Vfx): void {
     for (let i = 0; i < vfx.tireMarks.length; i++) {
         let mark = vfx.tireMarks[i];
@@ -231,6 +294,11 @@ export function drawTireMarks(pen: Pen, vfx: Vfx): void {
 }
 
 export function drawParticles(pen: Pen, vfx: Vfx): void {
+    for (let i = 0; i < vfx.shockwaves.length; i++) {
+        let shock = vfx.shockwaves[i];
+        let t = shock.life / SHOCKWAVE_SEC;
+        pen.strokeCircle(shock.x, shock.y, shock.radius, fade(shock.color, t * 0.9), 2 + t * 5);
+    }
     for (let i = 0; i < vfx.particles.length; i++) {
         let p = vfx.particles[i];
         let t = Math.max(0, Math.min(1, p.life / p.maxLife));

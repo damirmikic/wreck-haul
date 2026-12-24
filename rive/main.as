@@ -6,11 +6,13 @@ import { Context, Layout } from "rive/host";
 import { Renderer } from "rive/renderer";
 import { Ring } from "rive/shared";
 import {
-    Pose, drawChain, drawCrusher, drawMagnetRing, drawPad, drawParticles, drawTireMarks, drawTruck, drawWayfinder, drawWreck
+    Pose, drawChain, drawCrusher, drawDizzy, drawMagnetRing, drawPad, drawParticles, drawRival, drawTireMarks, drawTruck,
+    drawWayfinder, drawWreck
 } from "./game/art";
 import { Wreck } from "./game/chain";
 import { CRUSHER_H, CRUSHER_W, CRUSHER_X, CRUSHER_Y, FIXED_DT, MAX_FRAME_DT, MAX_STEPS_PER_FRAME, ZONE_SIZE } from "./game/config";
 import { Ground } from "./game/ground";
+import { Rival } from "./game/rivals";
 import { Hud } from "./game/hud";
 import { Input } from "./game/input";
 import { Intro } from "./game/intro";
@@ -195,8 +197,12 @@ export class Main extends Layout {
     }
 
     private wreckPose(wreck: Wreck): Pose {
-        if (!wreck.chained) { return new Pose(wreck.x, wreck.y, wreck.angle); }
+        if (!wreck.chained && !wreck.rival) { return new Pose(wreck.x, wreck.y, wreck.angle); }
         return this.poseBetween(wreck.prevX, wreck.prevY, wreck.prevAngle, wreck.x, wreck.y, wreck.angle);
+    }
+
+    private rivalPose(rival: Rival): Pose {
+        return this.poseBetween(rival.prevX, rival.prevY, rival.prevAngle, rival.x, rival.y, rival.angle);
     }
 
     private followTruck(dt: f64): void {
@@ -212,6 +218,8 @@ export class Main extends Layout {
         pen.rect(0, 0, this.width, this.height, 0xFF14171C);
         this.drawWorld(pen);
         if (!this.titleOpen) { this.hud.drawStick(pen, this.input); }
+        let vfx = this.sim.vfx;
+        if (vfx.flashAlpha > 0.005) { pen.rect(0, 0, this.width, this.height, fade(vfx.flashColor, vfx.flashAlpha)); }
         this.hud.drawBar(pen, this.sim.state, this.sim.chained.length, this.width);
         this.hud.drawNitro(pen, this.sim.nitro, this.sim.boosting, this.width, this.height);
         this.hud.drawMute(pen, this.sim.state.muted);
@@ -237,7 +245,16 @@ export class Main extends Layout {
         for (let i = 0; i < sim.chained.length; i++) { links.push(this.wreckPose(sim.chained[i])); }
         drawChain(pen, pose.x - Math.cos(pose.angle) * tier.hitchOffset, pose.y - Math.sin(pose.angle) * tier.hitchOffset, links);
         for (let i = 0; i < sim.zone.wrecks.length; i++) { drawWreck(pen, sim.zone.wrecks[i], this.wreckPose(sim.zone.wrecks[i])); }
+        for (let i = 0; i < sim.rivals.length; i++) {
+            let carried: Pose[] = [];
+            for (let c = 0; c < sim.rivals[i].carried.length; c++) { carried.push(this.wreckPose(sim.rivals[i].carried[c])); }
+            drawRival(pen, sim.rivals[i], this.rivalPose(sim.rivals[i]), carried, this.time);
+        }
+        pen.renderer.save();
+        if (sim.invulnerable > 0 && <i32>(this.time * 16) % 2 == 0) { pen.alpha(0.55); }
         drawTruck(pen, pose, sim.truck.radius, tier, sim.state.tierIndex(), this.time);
+        pen.pop();
+        if (sim.stun > 0) { drawDizzy(pen, pose, this.time); }
         this.drawGuide(pen, pose, tier.bodyScale);
         drawParticles(pen, sim.vfx);
 
@@ -267,6 +284,7 @@ export class Main extends Layout {
         let nearestDistance: f64 = Infinity;
         for (let i = 0; i < sim.zone.wrecks.length; i++) {
             let wreck = sim.zone.wrecks[i];
+            if (wreck.rival) { continue; }
             let distance = Math.hypot(wreck.x - truck.x, wreck.y - truck.y);
             if (distance < nearestDistance) {
                 nearestDistance = distance;

@@ -6,10 +6,14 @@ import { ENGINE } from "../game/state";
 import { Wreck } from "../game/chain";
 import { SFX_CRUSH, SFX_LOCK, SFX_NITRO, SFX_UPGRADE, Sim } from "../game/sim";
 
+/// Keeps the rival out of a test that is not about it.
+function parkRival(sim: Sim): void { sim.rivals[0].stun = 1000000; }
+
 /// A yard with no wrecks in it, so only what a test adds can be towed.
 function emptyYard(): Sim {
     let sim = new Sim();
     sim.zone.wrecks = [];
+    parkRival(sim);
     return sim;
 }
 
@@ -65,6 +69,7 @@ export class SimTests extends Tests {
         group("full loop", () => {
             test("tow a wreck, crush it, cash goes up and a new wreck arrives", (expect) => {
                 let sim = new Sim();
+                parkRival(sim);
                 expect.that(sim.zone.wrecks.length).is(WRECKS_PER_ZONE);
                 // Up and to the right, so the way there never crosses the crusher.
                 let target = sim.zone.wrecks[0];

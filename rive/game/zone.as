@@ -19,6 +19,12 @@ export class Zone {
         for (let i = 0; i < WRECKS_PER_ZONE; i++) { this.spawn(0, 0, 0); }
     }
 
+    /// Takes a wreck out of the yard and orders its replacement.
+    crush(wreck: Wreck): void {
+        this.wrecks.splice(this.wrecks.indexOf(wreck), 1);
+        this.queueRespawn();
+    }
+
     queueRespawn(): void {
         this.pending.push(RESPAWN_DELAY_MIN_SEC + Math.random() * (RESPAWN_DELAY_MAX_SEC - RESPAWN_DELAY_MIN_SEC));
     }

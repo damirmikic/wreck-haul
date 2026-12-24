@@ -2,11 +2,12 @@
 // It draws nothing and plays nothing, so the tests can run it. Sounds to play wait in `sounds`.
 import {
     CRUSHER_H, CRUSHER_W, CRUSHER_X, CRUSHER_Y, FIXED_DT, FULL_LOAD_BONUS, MEGA_HAUL_BONUS_PER_CAR, NITRO_CRUSH_REFILL,
-    NITRO_DRAG_REDUCTION, NITRO_DRAIN_PER_SEC, NITRO_PASSIVE_REFILL_PER_SEC, NITRO_SPEED_MULT, PAD_COOLDOWN_SEC,
+    NITRO_DRAG_REDUCTION, NITRO_SPEED_MULT, PAD_COOLDOWN_SEC,
     PAD_PULSE_SEC, PAD_RADIUS, PAD_Y
 } from "./config";
 import { Wreck, collectWrecks, stepChain } from "./chain";
-import { ENGINE, GameState } from "./state";
+import { Rival, RivalEvents, syncRivals, updateRivals } from "./rivals";
+import { ENGINE, GameState, WINCH } from "./state";
 import { Truck, stepTruck } from "./truck";
 import { Vfx } from "./vfx";
 import { Zone } from "./zone";
@@ -15,6 +16,14 @@ export const SFX_LOCK: i32 = 0;
 export const SFX_CRUSH: i32 = 1;
 export const SFX_UPGRADE: i32 = 2;
 export const SFX_NITRO: i32 = 3;
+export const SFX_RAM_WON: i32 = 4;
+export const SFX_RAM_LOST: i32 = 5;
+export const SFX_BUMP: i32 = 6;
+export const SFX_CRASH: i32 = 7;
+
+const HIT_STOP_SEC: f64 = 0.045;
+const BUMP_SOUND_GAP_SEC: f64 = 0.22;
+const EXTRA_INVULNERABLE_SEC: f64 = 1.1;
 
 /// An upgrade pad. Its place in `Sim.pads` is the upgrade it sells.
 export class Pad {
@@ -31,12 +40,13 @@ export class Feedback {
     }
 }
 
-export class Sim {
+export class Sim extends RivalEvents {
     state: GameState = new GameState();
     truck: Truck = new Truck(600, 600);
     zone: Zone = new Zone();
     vfx: Vfx = new Vfx();
     chained: Wreck[] = [];
+    rivals: Rival[] = [];
     pads: Pad[] = [
         new Pad("MAGNET", 0xFF38BDF8, 420), new Pad("CHAIN", 0xFFF59E0B, 540),
         new Pad("ENGINE", 0xFF2ECC71, 660), new Pad("CRUSHER", 0xFFFB7185, 780)
@@ -47,15 +57,36 @@ export class Sim {
     /// Nitro left, 0 to 1.
     nitro: f64 = 1;
     boosting: bool = false;
+    /// Seconds the player cannot steer after losing a ram.
+    stun: f64 = 0;
+    /// Seconds during which rivals can neither ram nor rob the player.
+    invulnerable: f64 = 0;
     shakeTime: f64 = 0;
     shakeSize: f64 = 0;
     private time: f64 = 0;
     private flameTimer: f64 = 0;
     private wasInCrusher: bool = false;
+    private hitStop: f64 = 0;
+    private bumpSoundGap: f64 = 0;
+
+    constructor() {
+        super();
+        syncRivals(this.rivals, this.state.unlockedZones);
+    }
 
     step(moveX: f64, moveY: f64, wantsBoost: bool): void {
         let dt = FIXED_DT;
+        if (this.hitStop > 0) {
+            this.hitStop = Math.max(0, this.hitStop - dt);
+            return;
+        }
+        this.bumpSoundGap = Math.max(0, this.bumpSoundGap - dt);
         this.time += dt;
+        this.stun = Math.max(0, this.stun - dt);
+        if (this.stun > 0) {
+            moveX = 0;
+            moveY = 0;
+        }
         let truck = this.truck;
         let state = this.state;
         let scale = state.tier().bodyScale;
@@ -66,7 +97,7 @@ export class Sim {
         let weight: f64 = 0;
         for (let i = 0; i < this.chained.length; i++) { weight += this.chained[i].type().weight; }
         stepTruck(truck, moveX, moveY, dt, state.maxSpeed(), state.accel(), state.levels[ENGINE] - 1, weight,
-            this.boosting ? NITRO_SPEED_MULT : 1, this.boosting ? NITRO_DRAG_REDUCTION : 1);
+            this.boosting ? NITRO_SPEED_MULT : 1, (this.boosting ? NITRO_DRAG_REDUCTION : 1) * state.winchDrag());
 
         let magnet = state.magnetRadius();
         this.zone.update(truck.x, truck.y, magnet + truck.radius, dt);
@@ -76,8 +107,10 @@ export class Sim {
         if (this.chained.length > before) { this.sounds.push(SFX_LOCK); }
         for (let i = before; i < this.chained.length; i++) { this.vfx.lockSparks(this.chained[i].x, this.chained[i].y); }
         stepChain(truck, this.chained, dt, this.time);
+        this.invulnerable = Math.max(0, this.invulnerable - dt);
 
         this.vfx.update(truck.x, truck.y, truck.speed(), truck.angle, scale, dt);
+        updateRivals(this.rivals, truck, this.chained, this.zone, state, this.boosting, this.invulnerable, dt, this);
         this.stepFeedbacks(dt);
         this.stepCrusher();
         this.stepPads(dt);
@@ -85,7 +118,7 @@ export class Sim {
 
     private stepNitro(boost: bool, scale: f64, dt: f64): void {
         if (boost) {
-            this.nitro = Math.max(0, this.nitro - NITRO_DRAIN_PER_SEC * dt);
+            this.nitro = Math.max(0, this.nitro - this.state.nitroDrain() * dt);
             if (!this.boosting) { this.sounds.push(SFX_NITRO); }
             this.flameTimer -= dt;
             if (this.flameTimer <= 0) {
@@ -93,7 +126,7 @@ export class Sim {
                 this.vfx.nitroFlame(this.truck.x, this.truck.y, this.truck.angle, scale);
             }
         } else {
-            this.nitro = Math.min(1, this.nitro + NITRO_PASSIVE_REFILL_PER_SEC * dt);
+            this.nitro = Math.min(1, this.nitro + this.state.nitroRefill() * dt);
         }
         this.boosting = boost;
     }
@@ -126,8 +159,7 @@ export class Sim {
             let wreck = this.chained[i];
             value += wreck.type().value;
             colors.push(wreck.type().color);
-            this.zone.wrecks.splice(this.zone.wrecks.indexOf(wreck), 1);
-            this.zone.queueRespawn();
+            this.zone.crush(wreck);
         }
         this.chained.length = 0;
 
@@ -168,6 +200,58 @@ export class Sim {
             this.shake(3.5, 0.12);
             this.feedbacks.push(new Feedback(pad.x, PAD_Y - PAD_RADIUS, pad.label + " LV." + this.state.levels[key].toString() + "!", pad.color, 0.95));
         }
+    }
+
+    // ---- What the rivals do ----
+
+    override rivalCrushed(rival: Rival, x: f64, y: f64, colors: u32[]): void {
+        this.vfx.crushBurst(x, y, colors);
+        this.feedbacks.push(new Feedback(x, y - 32, rival.name + " CRUSHED " + colors.length.toString() + "!", rival.color, 1));
+    }
+
+    override rivalStunned(rival: Rival, dropped: i32, x: f64, y: f64): void {
+        this.hitStop = HIT_STOP_SEC;
+        this.sounds.push(SFX_RAM_WON);
+        this.vfx.ram(x, y, true, rival.color);
+        this.shake(9, 0.28);
+        let loot = dropped > 0 ? " STOLE " + dropped.toString() + "!" : "";
+        this.feedbacks.push(new Feedback(x, y - 26, "SMASHED " + rival.name + "!" + loot, 0xFFFDE047, 1.35));
+    }
+
+    override playerStunned(rival: Rival, x: f64, y: f64): void {
+        this.hitStop = HIT_STOP_SEC;
+        this.stun = this.state.playerStunSeconds();
+        this.invulnerable = this.stun + EXTRA_INVULNERABLE_SEC;
+        let winch = this.state.addons[WINCH];
+        let dropped = min(this.chained.length, winch >= 3 ? 0 : winch >= 1 ? 1 : 2);
+        for (let i = 0; i < dropped; i++) {
+            let tail = this.chained.pop();
+            tail.chained = false;
+            tail.x += (Math.random() - 0.5) * 44;
+            tail.y += (Math.random() - 0.5) * 44;
+            tail.prevX = tail.x;
+            tail.prevY = tail.y;
+        }
+        this.sounds.push(SFX_RAM_LOST);
+        this.vfx.ram(x, y, false, rival.color);
+        this.shake(10, 0.32);
+        let loss = dropped > 0 ? " LOST " + dropped.toString() + "!" : "";
+        this.feedbacks.push(new Feedback(x, y - 26, "STUNNED BY " + rival.name + "!" + loss, 0xFFF87171, 1.45));
+    }
+
+    override bumped(x: f64, y: f64): void {
+        if (this.bumpSoundGap > 0) { return; }
+        this.bumpSoundGap = BUMP_SOUND_GAP_SEC;
+        this.vfx.scrape(x, y);
+        this.sounds.push(SFX_BUMP);
+        this.shake(3, 0.09);
+    }
+
+    override loadStolen(rival: Rival, wreck: Wreck): void {
+        this.sounds.push(SFX_CRASH);
+        this.vfx.scrape(wreck.x, wreck.y);
+        this.shake(5, 0.16);
+        this.feedbacks.push(new Feedback(wreck.x, wreck.y - 22, rival.name + " SNATCHED YOUR TAIL!", 0xFFF87171, 1.4));
     }
 
     private shake(size: f64, seconds: f64): void {

@@ -1,7 +1,7 @@
 // Port of the parts of ../../src/state.ts that the first zone needs.
 import {
     CHAIN_BASE_CAPACITY, CHAIN_MAX_CAPACITY, CRUSHER_MULT_PER_LEVEL, MAGNET_BASE_RADIUS, MAGNET_GROWTH_RATE,
-    MAGNET_MAX_BONUS_RADIUS, TRUCK_ACCEL_GAIN, TRUCK_BASE_ACCEL, TRUCK_BASE_SPEED, TRUCK_SPEED_GAIN,
+    MAGNET_MAX_BONUS_RADIUS, NITRO_DRAIN_PER_SEC, NITRO_PASSIVE_REFILL_PER_SEC, TRUCK_ACCEL_GAIN, TRUCK_BASE_ACCEL, TRUCK_BASE_SPEED, TRUCK_SPEED_GAIN,
     UPGRADE_CAP, UPGRADE_COST_GROWTH
 } from "./config";
 
@@ -10,6 +10,12 @@ export const MAGNET: i32 = 0;
 export const CHAIN: i32 = 1;
 export const ENGINE: i32 = 2;
 export const CRUSHER: i32 = 3;
+
+// Addons, bought in a shop that is not ported yet, so all stay at level 0.
+export const ARMOR: i32 = 0;
+export const BULLBAR: i32 = 1;
+export const WINCH: i32 = 2;
+export const TURBO: i32 = 3;
 
 const BASE_COSTS: f64[] = [35, 45, 30, 40];
 
@@ -38,6 +44,9 @@ export class GameState {
     wrecksCrushed: f64 = 0;
     /// Level of each upgrade, indexed by MAGNET, CHAIN, ENGINE and CRUSHER.
     levels: i32[] = [1, 1, 1, 1];
+    /// Level of each addon, indexed by ARMOR, BULLBAR, WINCH and TURBO.
+    addons: i32[] = [0, 0, 0, 0];
+    unlockedZones: i32 = 1;
     muted: bool = false;
 
     tierIndex(): i32 {
@@ -76,6 +85,19 @@ export class GameState {
     }
 
     crusherMultiplier(): f64 { return 1 + <f64>(this.levels[CRUSHER] - 1) * CRUSHER_MULT_PER_LEVEL; }
+
+    /// How much a ram counts for, against the rival's speed.
+    ramPower(boosting: bool): f64 { return (1 + <f64>this.addons[BULLBAR] * 0.3) * (boosting ? 1.55 : 1); }
+
+    winchDrag(): f64 { return Math.max(0.4, 1 - <f64>this.addons[WINCH] * 0.18); }
+
+    playerStunSeconds(): f64 { return Math.max(0.45, 1.4 * (1 - <f64>this.addons[ARMOR] * 0.22)); }
+
+    rivalStunSeconds(): f64 { return 2 + <f64>this.addons[BULLBAR] * 0.6; }
+
+    nitroDrain(): f64 { return NITRO_DRAIN_PER_SEC * Math.max(0.45, 1 - <f64>this.addons[TURBO] * 0.15); }
+
+    nitroRefill(): f64 { return NITRO_PASSIVE_REFILL_PER_SEC * (1 + <f64>this.addons[TURBO] * 0.35); }
 
     upgradeCost(key: i32): f64 {
         return Math.round(BASE_COSTS[key] * Math.pow(UPGRADE_COST_GROWTH, <f64>(this.levels[key] - 1)));

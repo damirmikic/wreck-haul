@@ -26,6 +26,8 @@ export class Wreck {
     vx: f64 = 0;
     vy: f64 = 0;
     chained: bool = false;
+    /// Whether a rival has it in tow.
+    rival: bool = false;
 
     constructor(public id: i32, public kind: i32, public x: f64, public y: f64, public angle: f64) {
         this.prevX = x;
@@ -44,7 +46,7 @@ export function collectWrecks(truck: Truck, wrecks: Wreck[], magnetRadius: f64, 
     }
     for (let i = 0; i < wrecks.length && chained.length < capacity; i++) {
         let wreck = wrecks[i];
-        if (wreck.chained || Math.hypot(wreck.x - truck.x, wreck.y - truck.y) > magnetRadius + truck.radius) { continue; }
+        if (wreck.chained || wreck.rival || Math.hypot(wreck.x - truck.x, wreck.y - truck.y) > magnetRadius + truck.radius) { continue; }
         wreck.chained = true;
         chained.push(wreck);
     }
