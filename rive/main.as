@@ -125,6 +125,10 @@ export class Main extends Layout {
     }
 
     private playSounds(dt: f64): void {
+        if (this.sim.state.muted) {
+            this.sim.sounds.length = 0;
+            return;
+        }
         // When no processor runs, the ring fills up and further notes are dropped: the game stays silent.
         for (let i = 0; i < this.sim.sounds.length; i++) {
             let notes = recipe(this.sim.sounds[i]);
@@ -162,6 +166,10 @@ export class Main extends Layout {
         } else {
             let x = <f64>event.position.x;
             let y = <f64>event.position.y;
+            if (this.hud.onMute(x, y)) {
+                this.sim.state.muted = !this.sim.state.muted;
+                return;
+            }
             this.input.press(<i32>event.id, x, y, this.hud.onNitro(x, y, this.width, this.height));
         }
     }
@@ -206,6 +214,7 @@ export class Main extends Layout {
         if (!this.titleOpen) { this.hud.drawStick(pen, this.input); }
         this.hud.drawBar(pen, this.sim.state, this.sim.chained.length, this.width);
         this.hud.drawNitro(pen, this.sim.nitro, this.sim.boosting, this.width, this.height);
+        this.hud.drawMute(pen, this.sim.state.muted);
         if (this.titleOpen) { this.hud.drawTitle(pen, this.sim.state, this.width, this.height, this.time); } else { this.drawHint(pen); }
         if (this.intro.visible()) { this.intro.draw(pen, this.width, this.height); }
     }

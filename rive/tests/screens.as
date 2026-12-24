@@ -1,5 +1,6 @@
 import { Tests } from "rive/test";
 import { near } from "./helpers";
+import { Hud } from "../game/hud";
 import { Intro, bezier } from "../game/intro";
 import { CHAIN, ENGINE, GameState } from "../game/state";
 import { SAVE_FIELDS, readSave, writeSave } from "../game/save";
@@ -68,6 +69,7 @@ export class ScreenTests extends Tests {
                 state.totalEarned = 5000;
                 state.wrecksCrushed = 21;
                 state.levels[ENGINE] = 3;
+                state.muted = true;
                 let copy = new GameState();
                 readSave(copy, writeSave(state));
                 expect.that(copy.cash).is(1234);
@@ -75,10 +77,11 @@ export class ScreenTests extends Tests {
                 expect.that(copy.wrecksCrushed).is(21);
                 expect.that(copy.levels[ENGINE]).is(3);
                 expect.that(copy.levels[CHAIN]).is(1);
+                expect.that(copy.muted).is(true);
             });
             test("damaged values fall back to playable ones", (expect) => {
                 let state = new GameState();
-                let bad: f64[] = [NaN, -5, Infinity, 0, 99, 2.7, NaN];
+                let bad: f64[] = [NaN, -5, Infinity, 0, 99, 2.7, NaN, NaN];
                 expect.that(bad.length).is(SAVE_FIELDS.length);
                 readSave(state, bad);
                 expect.that(state.cash).is(0);
@@ -88,6 +91,16 @@ export class ScreenTests extends Tests {
                 expect.that(state.levels[1]).is(12);
                 expect.that(state.levels[2]).is(2);
                 expect.that(state.levels[3]).is(1);
+                expect.that(state.muted).is(false);
+            });
+        });
+        group("mute button", () => {
+            test("covers its corner and nothing else", (expect) => {
+                let hud = new Hud();
+                expect.that(hud.onMute(31, 95)).is(true);
+                expect.that(hud.onMute(12, 76)).is(true);
+                expect.that(hud.onMute(60, 95)).is(false);
+                expect.that(hud.onMute(31, 120)).is(false);
             });
         });
         group("sounds", () => {

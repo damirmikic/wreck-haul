@@ -1,16 +1,19 @@
-// Port of ../../src/ui/hud.ts and title.ts, plus the nitro button from sfx.ts. The middle gauge
+// Port of ../../src/ui/hud.ts and title.ts, plus the nitro and mute buttons from sfx.ts. The middle gauge
 // shows the tow count here: the web game's gate progress belongs to zones that come later.
 import { Gradient, GradientStop, Paint } from "rive/paint";
 import { Path } from "rive/path";
 import { drawTruck, Pose } from "./art";
 import { Input, STICK_RADIUS } from "./input";
-import { CENTER, LEFT, Pen, RIGHT, box, fade, shape, verticalGradient, xy } from "./pen";
+import { CENTER, LEFT, Pen, RIGHT, arc, box, fade, shape, verticalGradient, xy } from "./pen";
 import { money } from "./sim";
 import { GameState, TRUCK_TIERS } from "./state";
 
 const PLATE_HEIGHT: f64 = 56;
 const NITRO_W: f64 = 84;
 const NITRO_H: f64 = 56;
+const MUTE_X: f64 = 12;
+const MUTE_Y: f64 = 76;
+const MUTE_SIZE: f64 = 38;
 const CARD_W: f64 = 360;
 const CARD_H: f64 = 318;
 
@@ -27,6 +30,7 @@ export class Hud {
     private metal: Paint = new Paint();
     private nitroFill: Paint = new Paint();
     private nitroBody: Paint = new Paint();
+    private steel: Paint = new Paint();
     private cardMetal: Paint = new Paint();
     private button: Paint = new Paint();
     private shade: Paint = new Paint();
@@ -36,6 +40,7 @@ export class Hud {
             [GradientStop(0, 0xFF2A323E), GradientStop(0.5, 0xFF1B2029), GradientStop(1, 0xFF12161D)]);
         this.nitroFill.gradient = verticalGradient(NITRO_H, fade(0xFF38BDF8, 0.65), fade(0xFF0284C7, 0.65));
         this.nitroBody.gradient = verticalGradient(NITRO_H, 0xFF0C1322, 0xFF0C1322);
+        this.steel.gradient = verticalGradient(MUTE_SIZE, 0xFF334155, 0xFF1E293B);
         this.cardMetal.gradient = verticalGradient(CARD_H, 0xFF272E38, 0xFF151921);
         this.button.gradient = verticalGradient(48, 0xFFFBBF24, 0xFFD97706);
         this.shade.gradient = Gradient.radial(xy(0, 0), 1, [GradientStop(0, fade(0xFF0F172A, 0.62)), GradientStop(1, fade(0xFF020617, 0.88))]);
@@ -163,6 +168,35 @@ export class Hud {
         pen.poly([2, -7, -4, 1, 0, 1, -2, 7, 4, -1, 0, -1], 0xFFFDE047);
         pen.pop();
         pen.text("SPACE", NITRO_W / 2, 40, 9, 800, 0xFFE0F2FE, CENTER, 0.8);
+        pen.pop();
+    }
+
+    onMute(x: f64, y: f64): bool {
+        return x >= MUTE_X && x <= MUTE_X + MUTE_SIZE && y >= MUTE_Y && y <= MUTE_Y + MUTE_SIZE;
+    }
+
+    drawMute(pen: Pen, muted: bool): void {
+        pen.push(MUTE_X, MUTE_Y);
+        let edge = pen.path();
+        plate(edge, 0, 3, MUTE_SIZE, MUTE_SIZE, 7, 5);
+        pen.fill(edge, 0xFF090B0F);
+        let body = pen.path();
+        plate(body, 0, 0, MUTE_SIZE, MUTE_SIZE, 7, 5);
+        pen.fillWith(body, this.steel);
+        pen.stroke(body, 0xFF64748B, 2);
+
+        let color: u32 = muted ? 0xFF94A3B8 : 0xFFE2E8F0;
+        pen.poly([9, 16, 13, 16, 19, 11, 19, 27, 13, 22, 9, 22], color);
+        if (muted) {
+            pen.line(23, 15.5, 30, 22.5, 0xFFF87171, 2.4, true);
+            pen.line(30, 15.5, 23, 22.5, 0xFFF87171, 2.4, true);
+        } else {
+            for (let radius: f64 = 5; radius <= 10; radius += 5) {
+                let wave = pen.path();
+                arc(wave, 19, 19, radius, -0.8, 0.8);
+                pen.stroke(wave, color, 2, true);
+            }
+        }
         pen.pop();
     }
 

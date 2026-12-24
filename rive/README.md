@@ -20,6 +20,8 @@ The first zone of the web game in `../src`, ported to a Rive project. Scope and 
 
 - The HUD gauge shows the tow count instead of gate progress, and the title leaves out rivals and the garage.
 - A newly caught wreck always joins the end of the chain. The web game reorders the chain by spawn order.
-- There is no mute button yet.
+- Switching to another window while holding a key can leave that key held until it is pressed again. The web
+  game lets go on window blur, but Rive sends scripts no event for it (CLI 1.16.0; a `blur` listener only fires
+  when focus moves inside the scene).
 
 The font is Montserrat, under the SIL Open Font License 1.1.

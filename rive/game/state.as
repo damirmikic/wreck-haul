@@ -38,6 +38,7 @@ export class GameState {
     wrecksCrushed: f64 = 0;
     /// Level of each upgrade, indexed by MAGNET, CHAIN, ENGINE and CRUSHER.
     levels: i32[] = [1, 1, 1, 1];
+    muted: bool = false;
 
     tierIndex(): i32 {
         for (let i = TRUCK_TIERS.length - 1; i > 0; i--) {
