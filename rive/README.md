@@ -8,7 +8,18 @@ The addon levels already count in the rules, but nothing sells them, so they sta
 - Check: `rive rive --verify` compiles, `rive rive --test` runs the tests.
 - `main.as` connects Rive to the game, `game/` holds the game, `scene.rml` the artboard and the save's view model.
 - `tests/golden.as` holds numbers produced by the web game itself. After changing balance in
-  `../src/config.ts`, copy the change to `game/config.as` and run `node rive/tools/golden.mjs` (needs `npm install`).
+  `../src/config.ts`, copy the change to `game/config.as` or `WEB` in `game/balance.as` and run `node rive/tools/golden.mjs` (needs `npm install`).
+
+## Two balances
+
+`game/balance.as` holds the web game's numbers (`WEB`) and a set for Rive Realm (`REALM`), where nothing is kept between
+visits, so one visit is a complete game of about 15 minutes. `PLAYED` at the end of the file picks the one the game uses.
+Realm has its own gates, drone and rocket prices, and steeper upgrade prices with one more level per zone, so that there is
+something to buy along the way. What Realm asks for is in `REALM.md`.
+
+`node rive/tools/playthrough.mjs 8` lets an automatic player steer 32 whole runs from $0 to the launch and prints the times.
+On 2026-12-24 all 32 launched: 10:34 to 12:54 at the skilled pace (median 11:20), 14:20 to 16:36 at the slower one (15:26).
+The longest wait between two purchases was about 1:30 and 2:00 (medians), mostly while saving for the rocket.
 
 ## Answers to the open questions
 
@@ -27,6 +38,8 @@ drawing on average (960x640, interpreted scripts, on the Mac it was built on).
 ## Different from the web game
 
 - The tow count has its own plate beside the mute button, and the title leaves out the garage.
+- The launch is the finish: the rocket takes off, then a card shows the run's time, wrecks, earnings, biggest haul and a
+  medal. A clock and six steps to the launch stand under the bar. Enter plays again, Escape keeps driving.
 - Texts have no emoji or ★, which the font lacks; stars are drawn.
 - A gate that opens through a drone's delivery is announced. The web game opens it silently.
 - A newly caught wreck always joins the end of the chain. The web game reorders the chain by spawn order.
