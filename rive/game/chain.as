@@ -1,4 +1,5 @@
 // Port of ../../src/physics/chain.ts, without the crash mode, plus the wreck types from zones.ts.
+import { GOLDEN_LIFETIME_SEC, GOLDEN_WRECK_MULTIPLIER } from "./config";
 import { Truck } from "./truck";
 
 const LINK_SPACING: f64 = 34;
@@ -51,8 +52,14 @@ export class Wreck {
     drone: bool = false;
     /// Worth more, and only there for a while.
     golden: bool = false;
+    /// How long a golden wreck stays. The clock stops while the player tows it.
+    secondsLeft: f64 = GOLDEN_LIFETIME_SEC;
     /// Taken out of the world, so whoever still holds it lets go.
     gone: bool = false;
+
+    value(): f64 { return this.type().value * (this.golden ? GOLDEN_WRECK_MULTIPLIER : 1); }
+
+    color(): u32 { return this.golden ? 0xFFFACC15 : this.type().color; }
 
     isFree(): bool { return !this.chained && !this.rival && !this.drone; }
 

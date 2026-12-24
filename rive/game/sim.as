@@ -23,6 +23,7 @@ export const SFX_BUMP: i32 = 6;
 export const SFX_CRASH: i32 = 7;
 export const SFX_UNLOCK: i32 = 8;
 
+const GOLD: u32 = 0xFFFACC15;
 const HIT_STOP_SEC: f64 = 0.045;
 const BUMP_SOUND_GAP_SEC: f64 = 0.22;
 const EXTRA_INVULNERABLE_SEC: f64 = 1.1;
@@ -140,7 +141,12 @@ export class Sim extends RivalEvents {
             (this.boosting ? NITRO_DRAG_REDUCTION : 1) * state.winchDrag(), <f64>state.unlockedZones * ZONE_SIZE);
 
         let magnet = state.magnetRadius();
-        this.world.update(truck.x, truck.y, magnet + truck.radius, dt);
+        let golden = this.world.update(truck.x, truck.y, magnet + truck.radius, this.truckZone(), dt);
+        if (golden != null) {
+            this.sounds.push(SFX_UNLOCK);
+            this.vfx.lockSparks(golden.x, golden.y);
+            this.feedbacks.push(new Feedback(truck.x, truck.y - 46, "GOLDEN WRECK SPOTTED! (5×)", GOLD, 2));
+        }
 
         let before = this.chained.length;
         collectWrecks(truck, this.world.wrecks, magnet, state.towCapacity(), this.chained);
@@ -149,6 +155,7 @@ export class Sim extends RivalEvents {
         stepChain(truck, this.chained, dt, this.time);
         this.invulnerable = Math.max(0, this.invulnerable - dt);
 
+        this.smashCrates();
         this.vfx.update(truck.x, truck.y, truck.speed(), truck.angle, scale, dt);
         let deliveries = updateDrones(this.drones, this.world, state.unlockedZones, dt);
         for (let i = 0; i < deliveries.length; i++) { this.droneDelivered(deliveries[i]); }
@@ -156,6 +163,21 @@ export class Sim extends RivalEvents {
         this.stepFeedbacks(dt);
         this.stepDropOffs();
         this.stepPads(dt);
+    }
+
+    /// The open zone the truck is in, counted from 0.
+    truckZone(): i32 { return max(0, min(this.state.unlockedZones - 1, <i32>Math.floor(this.truck.x / ZONE_SIZE))); }
+
+    private smashCrates(): void {
+        let smashed = this.world.smashCrates(this.truck, this.chained);
+        for (let i = 0; i < smashed.length; i++) {
+            let crate = smashed[i];
+            let payout = Math.round(crate.value * this.state.crusherMultiplier());
+            this.earn(payout);
+            this.sounds.push(SFX_BUMP);
+            this.vfx.crateSmash(crate.x, crate.y, crate.color);
+            this.feedbacks.push(new Feedback(crate.x, crate.y - 12, "+" + money(payout), 0xFFFDE047, 0.75));
+        }
     }
 
     private stepNitro(boost: bool, scale: f64, dt: f64): void {
@@ -199,10 +221,12 @@ export class Sim extends RivalEvents {
         let combo = 1 + <f64>(count - 1) * MEGA_HAUL_BONUS_PER_CAR + (fullLoad ? FULL_LOAD_BONUS : 0);
         let value: f64 = 0;
         let colors: u32[] = [];
+        let jackpot = false;
         for (let i = 0; i < count; i++) {
             let wreck = this.chained[i];
-            value += wreck.type().value;
-            colors.push(wreck.type().color);
+            value += wreck.value();
+            colors.push(wreck.color());
+            jackpot = jackpot || wreck.golden;
             this.world.crush(wreck);
         }
         this.chained.length = 0;
@@ -216,7 +240,9 @@ export class Sim extends RivalEvents {
         this.vfx.crushBurst(dropX, drop.centerY, colors);
         this.shake(Math.min(9, 5 + <f64>count), 0.22);
         this.feedbacks.push(new Feedback(dropX, drop.y, "+" + money(payout), 0xFFFFD166, 1));
-        if (count >= 2) {
+        if (jackpot) {
+            this.feedbacks.push(new Feedback(dropX, drop.y - 24, "GOLDEN JACKPOT!", GOLD, 1.35));
+        } else if (count >= 2) {
             this.feedbacks.push(new Feedback(dropX, drop.y - 22,
                 (fullLoad ? "FULL LOAD ×" : "MEGA HAUL ×") + twoDecimals(combo) + "!", fullLoad ? 0xFF38BDF8 : 0xFFFB923C, 1.15));
         }
@@ -227,10 +253,10 @@ export class Sim extends RivalEvents {
         let wreck = delivery.wreck;
         let x = delivery.drop.centerX;
         let y = delivery.drop.centerY;
-        let payout = Math.round(wreck.type().value * this.state.crusherMultiplier());
+        let payout = Math.round(wreck.value() * this.state.crusherMultiplier());
         this.world.crush(wreck);
         this.earn(payout);
-        this.vfx.crushBurst(x, y, [wreck.type().color]);
+        this.vfx.crushBurst(x, y, [wreck.color()]);
         this.feedbacks.push(new Feedback(x, y - 28, "+" + money(payout) + " (DRONE)", 0xFF22D3EE, 0.8));
         this.countCrushed(1, x, delivery.drop.y - 46);
     }
@@ -338,7 +364,7 @@ export class Sim extends RivalEvents {
         this.sounds.push(SFX_CRASH);
         this.vfx.scrape(wreck.x, wreck.y);
         this.shake(5, 0.16);
-        this.feedbacks.push(new Feedback(wreck.x, wreck.y - 22, rival.name + " SNATCHED YOUR TAIL!", 0xFFF87171, 1.4));
+        this.feedbacks.push(new Feedback(wreck.x, wreck.y - 22, rival.name + (wreck.golden ? " STOLE GOLDEN WRECK!" : " SNATCHED YOUR TAIL!"), 0xFFF87171, 1.4));
     }
 
     private shake(size: f64, seconds: f64): void {

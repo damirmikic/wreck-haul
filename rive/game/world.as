@@ -1,9 +1,12 @@
-// Port of ../../src/world/zones.ts: the four zones, their wrecks and the places that take them.
+// Port of ../../src/world/zones.ts: the four zones, their wrecks and crates, and the places that take wrecks.
 import {
+    CRATES_PER_ZONE, CRATE_RESPAWN_MAX_SEC, CRATE_RESPAWN_MIN_SEC, CRATE_SIZE, GOLDEN_FIRST_SPAWN_SEC, GOLDEN_RESPAWN_MAX_SEC,
+    GOLDEN_RESPAWN_MIN_SEC,
     CRUSHER_H, CRUSHER_W, CRUSHER_X, CRUSHER_Y, CHUTE_X, CHUTE_Y, RESPAWN_DELAY_MAX_SEC, RESPAWN_DELAY_MIN_SEC,
     RESPAWN_SAFE_BUFFER, SPEED_STRIP_H, SPEED_STRIP_Y, WRECKS_PER_ZONE, ZONE_SIZE
 } from "./config";
 import { WRECK_TYPES, Wreck } from "./chain";
+import { Truck } from "./truck";
 
 const SPAWN_MARGIN: f64 = 90;
 const SPAWN_TRIES: i32 = 18;
@@ -46,6 +49,17 @@ export function onSpeedStrip(x: f64, y: f64, unlockedZones: i32): bool {
     return unlockedZones >= 2 && x >= ZONE_SIZE && x <= ZONE_SIZE * 2 && y >= SPEED_STRIP_Y && y <= SPEED_STRIP_Y + SPEED_STRIP_H;
 }
 
+const CRATE_VALUES: f64[] = [10, 28, 75, 220];
+/// A new crate keeps this far from the truck.
+const CRATE_CLEARANCE: f64 = 160;
+const GOLDEN_CLEARANCE: f64 = 240;
+
+export class Crate {
+    constructor(public zone: i32, public x: f64, public y: f64) {}
+    get value(): f64 { return CRATE_VALUES[this.zone]; }
+    get color(): u32 { return this.zone % 2 == 0 ? 0xFFB45309 : 0xFFD97706; }
+}
+
 /// Something that comes back in a zone after some seconds.
 class Respawn {
     constructor(public zone: i32, public seconds: f64) {}
@@ -54,6 +68,10 @@ class Respawn {
 export class World {
     wrecks: Wreck[] = [];
     pending: Respawn[] = [];
+    crates: Crate[] = [];
+    private pendingCrates: Respawn[] = [];
+    /// Seconds until the next golden wreck. It waits while there is one.
+    private goldenTimer: f64 = GOLDEN_FIRST_SPAWN_SEC;
     private nextId: i32 = 1;
 
     constructor(public openZones: i32 = 1) {
@@ -68,20 +86,22 @@ export class World {
     private populate(zone: i32): void {
         // The truck is not a concern here: the first zone's wrecks already keep clear of its start.
         for (let i = 0; i < WRECKS_PER_ZONE; i++) { this.spawn(zone, 0, 0, 0); }
+        for (let i = 0; i < CRATES_PER_ZONE; i++) { this.spawnCrate(zone, 0, 0, 0); }
     }
 
-    /// Takes a wreck out of the world and orders its replacement.
+    /// Takes a wreck out of the world and orders its replacement. A golden one was extra and gets none.
     crush(wreck: Wreck): void {
         this.wrecks.splice(this.wrecks.indexOf(wreck), 1);
         wreck.gone = true;
-        this.queueRespawn(wreck.zone());
+        if (!wreck.golden) { this.queueRespawn(wreck.zone()); }
     }
 
     queueRespawn(zone: i32 = 0): void {
         this.pending.push(new Respawn(zone, RESPAWN_DELAY_MIN_SEC + Math.random() * (RESPAWN_DELAY_MAX_SEC - RESPAWN_DELAY_MIN_SEC)));
     }
 
-    update(truckX: f64, truckY: f64, magnetReach: f64, dt: f64): void {
+    /// Brings back what is due. Returns the golden wreck if one has just appeared in the truck's zone.
+    update(truckX: f64, truckY: f64, magnetReach: f64, truckZone: i32, dt: f64): Wreck? {
         for (let i = this.pending.length - 1; i >= 0; i--) {
             let respawn = this.pending[i];
             respawn.seconds -= dt;
@@ -89,23 +109,89 @@ export class World {
             this.pending.splice(i, 1);
             this.spawn(respawn.zone, truckX, truckY, magnetReach + RESPAWN_SAFE_BUFFER);
         }
+        for (let i = this.pendingCrates.length - 1; i >= 0; i--) {
+            let respawn = this.pendingCrates[i];
+            respawn.seconds -= dt;
+            if (respawn.seconds > 0) { continue; }
+            this.pendingCrates.splice(i, 1);
+            this.spawnCrate(respawn.zone, truckX, truckY, CRATE_CLEARANCE);
+        }
+        if (this.ageGolden(dt)) { return null; }
+        this.goldenTimer -= dt;
+        if (this.goldenTimer > 0) { return null; }
+        this.goldenTimer = GOLDEN_RESPAWN_MIN_SEC + Math.random() * (GOLDEN_RESPAWN_MAX_SEC - GOLDEN_RESPAWN_MIN_SEC);
+        let golden = this.spawn(truckZone, truckX, truckY, Math.max(GOLDEN_CLEARANCE, magnetReach + RESPAWN_SAFE_BUFFER));
+        golden.golden = true;
+        return golden;
+    }
+
+    /// Lets golden wrecks run out of time. True if one is still there.
+    private ageGolden(dt: f64): bool {
+        let found = false;
+        for (let i = this.wrecks.length - 1; i >= 0; i--) {
+            let wreck = this.wrecks[i];
+            if (!wreck.golden) { continue; }
+            if (!wreck.chained) { wreck.secondsLeft -= dt; }
+            if (wreck.secondsLeft > 0) {
+                found = true;
+            } else {
+                this.crush(wreck);
+            }
+        }
+        return found;
+    }
+
+    /// Breaks the crates that the truck or a towed wreck hits, and returns them.
+    smashCrates(truck: Truck, chained: Wreck[]): Crate[] {
+        let smashed: Crate[] = [];
+        for (let i = this.crates.length - 1; i >= 0; i--) {
+            let crate = this.crates[i];
+            if (!hits(crate, truck, chained)) { continue; }
+            this.crates.splice(i, 1);
+            this.pendingCrates.push(new Respawn(crate.zone, CRATE_RESPAWN_MIN_SEC + Math.random() * (CRATE_RESPAWN_MAX_SEC - CRATE_RESPAWN_MIN_SEC)));
+            smashed.push(crate);
+        }
+        return smashed;
+    }
+
+    private spawnCrate(zone: i32, truckX: f64, truckY: f64, truckClearance: f64): void {
+        let spot = findSpot(zone, truckX, truckY, truckClearance);
+        this.crates.push(new Crate(zone, spot.x, spot.y));
     }
 
     private spawn(zone: i32, truckX: f64, truckY: f64, truckClearance: f64): Wreck {
         let first = zone * 2;
         let total = WRECK_TYPES[first].spawnWeight + WRECK_TYPES[first + 1].spawnWeight;
         let kind = Math.random() * total <= WRECK_TYPES[first].spawnWeight ? first : first + 1;
-        let wreck = new Wreck(this.nextId++, kind, 0, 0, Math.random() * Math.PI * 2);
-        for (let i = 0; i < SPAWN_TRIES; i++) {
-            wreck.x = <f64>zone * ZONE_SIZE + SPAWN_MARGIN + Math.random() * (ZONE_SIZE - SPAWN_MARGIN * 2);
-            wreck.y = SPAWN_MARGIN + Math.random() * (ZONE_SIZE - SPAWN_MARGIN * 2);
-            if (isClear(zone, wreck.x, wreck.y, truckX, truckY, truckClearance)) { break; }
-        }
-        wreck.prevX = wreck.x;
-        wreck.prevY = wreck.y;
+        let spot = findSpot(zone, truckX, truckY, truckClearance);
+        let wreck = new Wreck(this.nextId++, kind, spot.x, spot.y, Math.random() * Math.PI * 2);
         this.wrecks.push(wreck);
         return wreck;
     }
+}
+
+class Spot {
+    constructor(public x: f64, public y: f64) {}
+}
+
+/// A random place in a zone, clear of the truck and the buildings if a few tries find one.
+function findSpot(zone: i32, truckX: f64, truckY: f64, truckClearance: f64): Spot {
+    let spot = new Spot(0, 0);
+    for (let i = 0; i < SPAWN_TRIES; i++) {
+        spot.x = <f64>zone * ZONE_SIZE + SPAWN_MARGIN + Math.random() * (ZONE_SIZE - SPAWN_MARGIN * 2);
+        spot.y = SPAWN_MARGIN + Math.random() * (ZONE_SIZE - SPAWN_MARGIN * 2);
+        if (isClear(zone, spot.x, spot.y, truckX, truckY, truckClearance)) { break; }
+    }
+    return spot;
+}
+
+function hits(crate: Crate, truck: Truck, chained: Wreck[]): bool {
+    if (Math.hypot(crate.x - truck.x, crate.y - truck.y) <= CRATE_SIZE * 0.65 + truck.radius) { return true; }
+    for (let i = 0; i < chained.length; i++) {
+        let type = chained[i].type();
+        if (Math.hypot(crate.x - chained[i].x, crate.y - chained[i].y) <= Math.max(type.width, type.height) * 0.52 + CRATE_SIZE * 0.55) { return true; }
+    }
+    return false;
 }
 
 /// Whether a spot is far enough from the truck, the pads and the drop-offs for something to appear.

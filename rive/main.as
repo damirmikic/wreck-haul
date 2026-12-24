@@ -6,7 +6,7 @@ import { Context, Layout } from "rive/host";
 import { Renderer } from "rive/renderer";
 import { Ring } from "rive/shared";
 import {
-    Pose, drawChain, drawCrusher, drawDizzy, drawDrone, drawDronePad, drawMagnetRing, drawPad, drawParticles, drawRival, drawTireMarks, drawTruck,
+    Pose, drawChain, drawCrate, drawCrusher, drawDizzy, drawDrone, drawDronePad, drawMagnetRing, drawPad, drawParticles, drawRival, drawTireMarks, drawTruck,
     drawWayfinder, drawWreck
 } from "./game/art";
 import { Wreck } from "./game/chain";
@@ -226,10 +226,6 @@ export class Main extends Layout {
         return Math.min(<f64>ZONES.length * ZONE_SIZE, <f64>this.sim.state.unlockedZones * ZONE_SIZE + 140);
     }
 
-    private zoneOfTruck(): i32 {
-        return max(0, min(this.sim.state.unlockedZones - 1, <i32>Math.floor(this.sim.truck.x / ZONE_SIZE)));
-    }
-
     override draw(renderer: Renderer): void {
         let pen = this.pen;
         pen.begin(renderer);
@@ -238,7 +234,7 @@ export class Main extends Layout {
         if (!this.titleOpen) { this.hud.drawStick(pen, this.input); }
         let vfx = this.sim.vfx;
         if (vfx.flashAlpha > 0.005) { pen.rect(0, 0, this.width, this.height, fade(vfx.flashColor, vfx.flashAlpha)); }
-        this.hud.drawBar(pen, this.sim.state, this.zoneOfTruck(), this.width);
+        this.hud.drawBar(pen, this.sim.state, this.sim.truckZone(), this.width);
         this.hud.drawNitro(pen, this.sim.nitro, this.sim.boosting, this.width, this.height);
         this.hud.drawMute(pen, this.sim.state.muted);
         this.hud.drawTow(pen, this.sim.chained.length, this.sim.state.towCapacity());
@@ -258,6 +254,7 @@ export class Main extends Layout {
         drawTireMarks(pen, sim.vfx);
         let drops = dropOffs(sim.state.unlockedZones);
         for (let i = 0; i < drops.length; i++) { drawCrusher(pen, drops[i], sim.vfx.slam, sim.chained.length > 0, this.time); }
+        for (let i = 0; i < sim.world.crates.length; i++) { drawCrate(pen, sim.world.crates[i]); }
         for (let key = 0; key < sim.pads.length; key++) { drawPad(pen, sim.pads[key], key, sim.state, this.time); }
         if (sim.state.unlockedZones >= 2) { drawDronePad(pen, sim.dronePad, sim.state, this.time); }
 
@@ -267,7 +264,7 @@ export class Main extends Layout {
         let links: Pose[] = [];
         for (let i = 0; i < sim.chained.length; i++) { links.push(this.wreckPose(sim.chained[i])); }
         drawChain(pen, pose.x - Math.cos(pose.angle) * tier.hitchOffset, pose.y - Math.sin(pose.angle) * tier.hitchOffset, links);
-        for (let i = 0; i < sim.world.wrecks.length; i++) { drawWreck(pen, sim.world.wrecks[i], this.wreckPose(sim.world.wrecks[i])); }
+        for (let i = 0; i < sim.world.wrecks.length; i++) { drawWreck(pen, sim.world.wrecks[i], this.wreckPose(sim.world.wrecks[i]), this.time); }
         for (let i = 0; i < sim.drones.length; i++) {
             let drone = sim.drones[i];
             let carried = drone.carried;
@@ -300,6 +297,10 @@ export class Main extends Layout {
     private drawGuide(pen: Pen, truck: Pose, bodyScale: f64): void {
         let sim = this.sim;
         let towed = sim.chained.length;
+        for (let i = 0; i < sim.world.wrecks.length; i++) {
+            let wreck = sim.world.wrecks[i];
+            if (wreck.golden && !wreck.chained) { drawWayfinder(pen, truck.x, truck.y, wreck.x, wreck.y, 66 * bodyScale, 0xFFFACC15, this.time); }
+        }
         let drop = nearestDropOff(truck.x, truck.y, sim.state.unlockedZones);
         let crusherX = drop.centerX;
         let crusherY = drop.centerY;

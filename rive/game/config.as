@@ -62,3 +62,14 @@ export const DRONE_COSTS: f64[] = [8000, 32000, 95000];
 export const DRONE_PAD_X: f64 = 740;
 export const DRONE_PAD_Y: f64 = 590;
 export const DRONE_PAD_COOLDOWN_SEC: f64 = 0.8;
+
+export const GOLDEN_WRECK_MULTIPLIER: f64 = 5;
+export const GOLDEN_LIFETIME_SEC: f64 = 22;
+export const GOLDEN_FIRST_SPAWN_SEC: f64 = 18;
+export const GOLDEN_RESPAWN_MIN_SEC: f64 = 32;
+export const GOLDEN_RESPAWN_MAX_SEC: f64 = 44;
+
+export const CRATES_PER_ZONE: i32 = 6;
+export const CRATE_SIZE: f64 = 22;
+export const CRATE_RESPAWN_MIN_SEC: f64 = 10;
+export const CRATE_RESPAWN_MAX_SEC: f64 = 16;

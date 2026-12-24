@@ -92,7 +92,7 @@ export class SimTests extends Tests {
                 sim.truck.x = 200;
                 sim.truck.y = 200;
                 for (let i = 0; i < 200; i++) { sim.world.queueRespawn(); }
-                for (let i = 0; i < 60 * 5; i++) { sim.world.update(200, 200, 107, FIXED_DT); }
+                for (let i = 0; i < 60 * 5; i++) { sim.world.update(200, 200, 107, 0, FIXED_DT); }
                 expect.that(sim.world.wrecks.length).is(200);
                 for (let i = 0; i < 200; i++) {
                     let wreck = sim.world.wrecks[i];

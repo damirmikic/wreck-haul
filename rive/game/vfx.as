@@ -93,6 +93,21 @@ export class Vfx {
         }
     }
 
+    crateSmash(x: f64, y: f64, color: u32): void {
+        for (let i = 0; i < 9; i++) {
+            let chunk = this.burst(DEBRIS, x, y, Math.random() * Math.PI * 2, 75 + Math.random() * 145,
+                3.5 + Math.random() * 3.5, i % 3 == 0 ? 0xFFFEF08A : color, 0.35 + Math.random() * 0.22, 0.57);
+            chunk.rotation = Math.random() * Math.PI * 2;
+            chunk.spin = spread(16);
+        }
+        for (let i = 0; i < 3; i++) {
+            let coin = this.burst(COIN, x, y, -Math.PI / 2 + spread(2), 70 + Math.random() * 90, 4.8, 0xFFFFD166, 0.55 + Math.random() * 0.2, 0.75);
+            coin.vy -= 30;
+            coin.rotation = Math.random() * Math.PI;
+            coin.spin = 11;
+        }
+    }
+
     nitroFlame(x: f64, y: f64, angle: f64, scale: f64): void {
         let cos = Math.cos(angle);
         let sin = Math.sin(angle);

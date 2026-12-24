@@ -48,7 +48,7 @@ export class DroneTests extends Tests {
                 lay(sim, 900, 300);
                 lay(sim, 1500, 900);
                 lay(sim, 700, 1000);
-                for (let i = 0; i < 1080; i++) {
+                for (let i = 0; i < 1020; i++) {
                     stepWithoutRespawns(sim);
                     if (i % 60 != 59) { continue; }
                     let at = i / 60 * 7;

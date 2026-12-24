@@ -1,13 +1,13 @@
 // Port of the scrapyard's drawings in ../../src/world/art.ts.
 import { Gradient, GradientStop, Paint } from "rive/paint";
-import { CRUSHER_H, CRUSHER_W, DRONE_COSTS, PAD_COOLDOWN_SEC, PAD_RADIUS, PAD_Y, UPGRADE_ABSOLUTE_MAX_LEVEL } from "./config";
+import { CRATE_SIZE, CRUSHER_H, CRUSHER_W, DRONE_COSTS, PAD_COOLDOWN_SEC, PAD_RADIUS, PAD_Y, UPGRADE_ABSOLUTE_MAX_LEVEL } from "./config";
 import { BUS, CONTAINER, FORKLIFT, HUMVEE, MUSCLE, PICKUP, SEDAN, TANK, Wreck } from "./chain";
 import { Drone } from "./drones";
 import { Pen, arc, box, fade, shape, xy } from "./pen";
 import { Rival } from "./rivals";
 import { Pad, money } from "./sim";
 import { CHAIN, ENGINE, GameState, MAGNET, TruckTier } from "./state";
-import { DropOff } from "./world";
+import { Crate, DropOff } from "./world";
 import { COIN, DEBRIS, SHOCKWAVE_SEC, SMOKE, Vfx } from "./vfx";
 
 const TAU: f64 = Math.PI * 2;
@@ -179,12 +179,36 @@ export function drawChain(pen: Pen, hitchX: f64, hitchY: f64, chained: Pose[]): 
     }
 }
 
-export function drawWreck(pen: Pen, wreck: Wreck, pose: Pose): void {
+export function drawCrate(pen: Pen, crate: Crate): void {
+    let half = CRATE_SIZE / 2;
+    pen.push(crate.x, crate.y);
+    pen.rect(-half + 2, -half + 3, CRATE_SIZE, CRATE_SIZE, fade(0xFF000000, 0.34));
+    pen.rect(-half, -half, CRATE_SIZE, CRATE_SIZE, crate.color);
+    let brace = pen.path();
+    brace.moveTo(xy(-half + 3, -half + 3));
+    brace.lineTo(xy(half - 3, half - 3));
+    brace.moveTo(xy(half - 3, -half + 3));
+    brace.lineTo(xy(-half + 3, half - 3));
+    pen.stroke(brace, fade(0xFFFEF08A, 0.45), 2);
+    pen.strokeRect(-half, -half, CRATE_SIZE, CRATE_SIZE, 0xFF451A03, 2);
+    pen.pop();
+}
+
+export function drawWreck(pen: Pen, wreck: Wreck, pose: Pose, time: f64): void {
     let type = wreck.type();
     let w = type.width;
     let h = type.height;
     let hw = w / 2;
     let hh = h / 2;
+    if (wreck.golden) {
+        let pulse = 0.5 + 0.5 * Math.sin(time * 8);
+        let radius = Math.max(hw, hh) + 12 + pulse * 5;
+        pen.circle(pose.x, pose.y, radius, fade(0xFFFACC15, 0.18 + pulse * 0.16));
+        pen.strokeCircle(pose.x, pose.y, radius, 0xFFFDE047, 2.5);
+        if (!wreck.chained) {
+            pen.text("5× (" + (<i32>Math.ceil(wreck.secondsLeft)).toString() + "s)", pose.x, pose.y - radius - 9, 11, 900, 0xFFFEF08A);
+        }
+    }
     pen.push(pose.x, pose.y, pose.angle);
     pen.rect(-hw + 3, -hh + 5, w, h, fade(0xFF000000, 0.38));
     if (wreck.chained) { pen.strokeRect(-hw - 2, -hh - 2, w + 4, h + 4, fade(0xFFFFD166, 0.85), 4); }
@@ -200,7 +224,7 @@ export function drawWreck(pen: Pen, wreck: Wreck, pose: Pose): void {
         pen.rect(hw - 4 - wheel, hh - 1.5, wheel, 4, 0xFF111827);
     }
 
-    pen.rect(-hw, -hh, w, h, type.color);
+    pen.rect(-hw, -hh, w, h, wreck.color());
     pen.rect(-hw + 1, -hh + 1, w - 2, h * 0.28, fade(0xFFFFFFFF, 0.16));
     pen.rect(-hw + 1, hh - h * 0.25, w - 2, h * 0.24, fade(0xFF000000, 0.2));
 
@@ -237,7 +261,7 @@ export function drawWreck(pen: Pen, wreck: Wreck, pose: Pose): void {
         pen.rect(6, -3, 28, 6, 0xFF3F4732);
         pen.rect(30, -4, 5, 8, 0xFF18181B);
     }
-    pen.strokeRect(-hw, -hh, w, h, wreck.chained ? 0xFFFFD166 : fade(0xFF000000, 0.65), 1.8);
+    pen.strokeRect(-hw, -hh, w, h, wreck.golden ? 0xFFFEF08A : wreck.chained ? 0xFFFFD166 : fade(0xFF000000, 0.65), wreck.golden ? 2.6 : 1.8);
     pen.pop();
 }
 

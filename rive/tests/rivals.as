@@ -1,6 +1,6 @@
 import { Expect, Tests } from "rive/test";
 import { near } from "./helpers";
-import { ADDON_EFFECTS, RIVAL_HARVEST, RIVAL_RAMS, RIVAL_SPAWNS, RIVAL_STEAL } from "./golden";
+import { ADDON_EFFECTS, RIVAL_GOLD, RIVAL_HARVEST, RIVAL_RAMS, RIVAL_SPAWNS, RIVAL_STEAL } from "./golden";
 import { Wreck, collectWrecks } from "../game/chain";
 import { Rival, RivalEvents, syncRivals, updateRivals } from "../game/rivals";
 import { SFX_BUMP, SFX_CRASH, SFX_RAM_LOST, SFX_RAM_WON, Sim } from "../game/sim";
@@ -127,6 +127,28 @@ export class RivalTests extends Tests {
                 }
                 expect.that(rig.log.events.includes(STOLE)).is(true);
             });
+            test("a golden wreck is worth a detour, and at once a trip to the crusher", (expect) => {
+                let rig = new Rig(new Truck(60, 1140));
+                rig.add(820, 260, false);
+                rig.add(500, 260, false).golden = true;
+                rig.add(1000, 900, false);
+                let at = 0;
+                for (let i = 0; i < 480; i++) {
+                    rig.step();
+                    if (i % 60 != 59) { continue; }
+                    near(expect, rig.rivals[0].x, RIVAL_GOLD[at]);
+                    near(expect, rig.rivals[0].y, RIVAL_GOLD[at + 1]);
+                    expect.that(<f64>rig.rivals[0].carried.length).is(RIVAL_GOLD[at + 2]);
+                    expect.that(<f64>rig.world.wrecks.length).is(RIVAL_GOLD[at + 3]);
+                    at += 4;
+                }
+                let lure = new Rig(new Truck(300, 300));
+                lure.add(340, 300, true).golden = true;
+                lure.step();
+                expect.that(lure.rivals[0].hunting ? 1.0 : 0.0).is(RIVAL_GOLD[at]);
+                near(expect, lure.rivals[0].vx, RIVAL_GOLD[at + 1]);
+                near(expect, lure.rivals[0].vy, RIVAL_GOLD[at + 2]);
+            });
             test("who wins each kind of collision, and how both bounce", (expect) => {
                 for (let row = 0; row < RIVAL_RAMS.length; row += 15) {
                     let rig = new Rig(new Truck(600, 300));
@@ -240,9 +262,10 @@ export class RivalTests extends Tests {
                 for (let i = 0; i < 36000; i++) {
                     let turn = <f64>i * 0.004;
                     sim.step(Math.cos(turn), Math.sin(turn * 1.7), i % 200 < 60);
-                    if (sim.world.wrecks.length + sim.world.pending.length != 10) { break; }
                 }
-                expect.that(sim.world.wrecks.length + sim.world.pending.length).is(10);
+                let regular = sim.world.pending.length;
+                for (let i = 0; i < sim.world.wrecks.length; i++) { if (!sim.world.wrecks[i].golden) { regular++; } }
+                expect.that(regular).is(10);
                 let held = sim.chained.length + sim.rivals[0].carried.length;
                 let flagged = 0;
                 for (let i = 0; i < sim.world.wrecks.length; i++) {

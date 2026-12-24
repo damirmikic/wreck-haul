@@ -14,6 +14,9 @@ const LINK_SPACING: f64 = 36;
 const MAGNET_REACH: f64 = 58;
 const DROP_REACH: f64 = 44;
 const AMBUSH_RANGE: f64 = 480;
+const GOLDEN_AMBUSH_RANGE: f64 = 680;
+/// How much nearer a golden wreck seems to a rival.
+const GOLDEN_PULL: f64 = 0.35;
 const STEAL_COOLDOWN_SEC: f64 = 2.4;
 
 export class Rival {
@@ -61,10 +64,12 @@ export function updateRivals(
     playerBoosting: bool, playerInvulnerable: f64, dt: f64, events: RivalEvents
 ): void {
     syncRivals(rivals, state.unlockedZones);
+    let playerHasGolden = hasGolden(playerChain);
     for (let i = 0; i < rivals.length; i++) {
         let rival = rivals[i];
         rememberPose(rival);
         rival.hunting = false;
+        rival.carried = rival.carried.filter((wreck) => !wreck.gone);
         rival.stealCooldown = Math.max(0, rival.stealCooldown - dt);
         if (rival.stun > 0) {
             rival.stun = Math.max(0, rival.stun - dt);
@@ -79,11 +84,11 @@ export function updateRivals(
 
         // A wreck caught in this step is only towed from the next one.
         let towed = rival.carried.length;
-        if (towed >= rival.capacity) {
+        if (towed >= rival.capacity || hasGolden(rival.carried)) {
             let drop = nearestDropOff(rival.x, rival.y, state.unlockedZones);
             if (deliver(rival, drop, world, events)) { continue; }
             steer(rival, drop.centerX, drop.centerY, towed, state, dt);
-        } else if (wantsPlayersLoad(rival, truck, playerChain, playerInvulnerable)) {
+        } else if (wantsPlayersLoad(rival, truck, playerChain, playerHasGolden, playerInvulnerable)) {
             let tail = playerChain[playerChain.length - 1];
             rival.hunting = true;
             steer(rival, tail.x, tail.y, towed, state, dt);
@@ -182,7 +187,7 @@ function deliver(rival: Rival, drop: DropOff, world: World, events: RivalEvents)
     if (drop.distance(rival.x, rival.y) > DROP_REACH) { return false; }
     let colors: u32[] = [];
     for (let i = 0; i < rival.carried.length; i++) {
-        colors.push(rival.carried[i].type().color);
+        colors.push(rival.carried[i].color());
         world.crush(rival.carried[i]);
     }
     rival.carried.length = 0;
@@ -190,9 +195,11 @@ function deliver(rival: Rival, drop: DropOff, world: World, events: RivalEvents)
     return true;
 }
 
-function wantsPlayersLoad(rival: Rival, truck: Truck, playerChain: Wreck[], invulnerable: f64): bool {
-    return rival.stealCooldown <= 0 && invulnerable <= 0 && playerChain.length >= 2
-        && Math.hypot(truck.x - rival.x, truck.y - rival.y) <= AMBUSH_RANGE;
+function hasGolden(wrecks: Wreck[]): bool { return wrecks.some((wreck) => wreck.golden); }
+
+function wantsPlayersLoad(rival: Rival, truck: Truck, playerChain: Wreck[], golden: bool, invulnerable: f64): bool {
+    return rival.stealCooldown <= 0 && invulnerable <= 0 && playerChain.length >= (golden ? 1 : 2)
+        && Math.hypot(truck.x - rival.x, truck.y - rival.y) <= (golden ? GOLDEN_AMBUSH_RANGE : AMBUSH_RANGE);
 }
 
 function nearestFree(rival: Rival, world: World): Wreck? {
@@ -201,7 +208,7 @@ function nearestFree(rival: Rival, world: World): Wreck? {
     for (let i = 0; i < world.wrecks.length; i++) {
         let wreck = world.wrecks[i];
         if (!wreck.isFree()) { continue; }
-        let distance = Math.hypot(wreck.x - rival.x, wreck.y - rival.y);
+        let distance = Math.hypot(wreck.x - rival.x, wreck.y - rival.y) * (wreck.golden ? GOLDEN_PULL : 1);
         if (distance < bestDistance) {
             bestDistance = distance;
             best = wreck;
