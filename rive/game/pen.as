@@ -186,6 +186,17 @@ export class Pen {
         return <f64>(bounds.v1.x - bounds.v0.x) - spacing;
     }
 
+    star(x: f64, y: f64, radius: f64, color: u32): void {
+        let points: f64[] = [];
+        for (let i = 0; i < 10; i++) {
+            let angle = <f64>i * Math.PI / 5 - Math.PI / 2;
+            let reach = i % 2 == 0 ? radius : radius * 0.42;
+            points.push(x + Math.cos(angle) * reach);
+            points.push(y + Math.sin(angle) * reach);
+        }
+        this.poly(points, color);
+    }
+
     /// Draws one line of text, centred vertically on `y`.
     text(value: string, x: f64, y: f64, size: f64, weight: i32, color: u32, align: i32 = CENTER, spacing: f64 = 0): void {
         let text = this.layout(value, size, weight, spacing);

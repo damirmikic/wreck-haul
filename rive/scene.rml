@@ -31,6 +31,8 @@
     <ViewModelPropertyNumber name="unlockedZones" id="0:68"/>
     <ViewModelPropertyNumber name="zoneProgress" id="0:69"/>
     <ViewModelPropertyNumber name="helperDrones" id="0:70"/>
+    <ViewModelPropertyNumber name="prestigeLevel" id="0:71"/>
+    <ViewModelPropertyNumber name="megaProjectStage" id="0:72"/>
     <ViewModelInstance exports="true" name="Instance" id="0:51">
       <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:60"/>
       <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:61"/>
@@ -43,6 +45,8 @@
       <ViewModelInstanceNumber propertyValue="1" viewModelPropertyId="0:68"/>
       <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:69"/>
       <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:70"/>
+      <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:71"/>
+      <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:72"/>
     </ViewModelInstance>
   </ViewModel>
     <FontAsset file="Montserrat.ttf" exportFlags="1" name="Montserrat" id="0:81"/>

@@ -1,6 +1,8 @@
 # Scrap Hauler on Rive
 
-The first zone of the web game in `../src`, ported to a Rive project. Scope and limits are in `PORTING.md`.
+The web game in `../src`, ported to a Rive project: all four zones with their gates, rival haulers, helper drones,
+crates, golden wrecks, the Scrap Rocket and prestige. Not ported yet: garage addons, daily goals and chain crash mode.
+The addon levels already count in the rules, but nothing sells them, so they stay at 0.
 
 - Play: `rive rive` from the repo root opens a live window.
 - Check: `rive rive --verify` compiles, `rive rive --test` runs the tests.
@@ -16,9 +18,17 @@ The first zone of the web game in `../src`, ported to a Rive project. Scope and 
   without them the game plays silently.
 - **Input:** key releases and several simultaneous touches reach scripts.
 
+## Speed
+
+`rive rive --bench=600` times the title screen, since it presses no keys. A copy that drove by itself with all
+four zones open, three drones and three rivals took 0.2 to 0.3 ms a frame for the game and 2.7 to 4.3 ms for
+drawing on average (960x640, interpreted scripts, on the Mac it was built on).
+
 ## Different from the web game
 
-- The HUD gauge shows the tow count instead of gate progress, and the title leaves out rivals and the garage.
+- The tow count has its own plate beside the mute button, and the title leaves out the garage.
+- Texts have no emoji or ★, which the font lacks; stars are drawn.
+- A gate that opens through a drone's delivery is announced. The web game opens it silently.
 - A newly caught wreck always joins the end of the chain. The web game reorders the chain by spawn order.
 - Switching to another window while holding a key can leave that key held until it is pressed again. The web
   game lets go on window blur, but Rive sends scripts no event for it (CLI 1.16.0; a `blur` listener only fires

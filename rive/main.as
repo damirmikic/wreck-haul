@@ -6,14 +6,14 @@ import { Context, Layout } from "rive/host";
 import { Renderer } from "rive/renderer";
 import { Ring } from "rive/shared";
 import {
-    Pose, drawChain, drawCrate, drawCrusher, drawDizzy, drawDrone, drawDronePad, drawMagnetRing, drawPad, drawParticles, drawRival, drawTireMarks, drawTruck,
+    Pose, drawChain, drawCrate, drawCrusher, drawDizzy, drawDrone, drawDronePad, drawMagnetRing, drawPad, drawParticles, drawRival, drawRocketPad, drawTireMarks, drawTruck,
     drawWayfinder, drawWreck
 } from "./game/art";
 import { Wreck } from "./game/chain";
 import { FIXED_DT, MAX_FRAME_DT, MAX_STEPS_PER_FRAME, ZONE_SIZE } from "./game/config";
 import { Ground } from "./game/ground";
 import { Rival } from "./game/rivals";
-import { Hud } from "./game/hud";
+import { Hud, KEEP_ROAMING, PRESTIGE } from "./game/hud";
 import { Input } from "./game/input";
 import { Intro } from "./game/intro";
 import { Pen, fade } from "./game/pen";
@@ -78,7 +78,7 @@ export class Main extends Layout {
         this.intro.advance(dt);
         this.loadSave();
         if (!this.titleOpen) {
-            this.runSteps(dt);
+            if (!this.sim.victory) { this.runSteps(dt); }
             this.playSounds(dt);
         }
         this.storeSave();
@@ -92,12 +92,13 @@ export class Main extends Layout {
         this.backlog += dt;
         let steps = 0;
         // The hair of slack keeps 60 Hz frames, whose length is rounded, at one step each.
-        while (this.backlog >= FIXED_DT - 0.000001 && steps < MAX_STEPS_PER_FRAME) {
+        while (this.backlog >= FIXED_DT - 0.000001 && steps < MAX_STEPS_PER_FRAME && !this.sim.victory) {
             this.sim.step(this.input.moveX(), this.input.moveY(), this.input.boosting());
             this.backlog = Math.max(0, this.backlog - FIXED_DT);
             steps++;
         }
-        if (steps == MAX_STEPS_PER_FRAME) { this.backlog = 0; }
+        if (steps == MAX_STEPS_PER_FRAME || this.sim.victory) { this.backlog = 0; }
+        if (this.sim.victory) { this.input.reset(); }
         this.sim.shakeTime = Math.max(0, this.sim.shakeTime - dt);
     }
 
@@ -177,12 +178,21 @@ export class Main extends Layout {
         } else {
             let x = <f64>event.position.x;
             let y = <f64>event.position.y;
+            if (this.sim.victory) {
+                this.answerVictory(this.hud.victoryButton(x, y, this.width, this.height));
+                return;
+            }
             if (this.hud.onMute(x, y)) {
                 this.sim.state.muted = !this.sim.state.muted;
                 return;
             }
             this.input.press(<i32>event.id, x, y, this.hud.onNitro(x, y, this.width, this.height));
         }
+    }
+
+    private answerVictory(button: i32): void {
+        if (button == PRESTIGE) { this.sim.prestige(); }
+        if (button == KEEP_ROAMING) { this.sim.victory = false; }
     }
 
     override pointerMove(event: PointerEvent): void {
@@ -239,6 +249,7 @@ export class Main extends Layout {
         this.hud.drawMute(pen, this.sim.state.muted);
         this.hud.drawTow(pen, this.sim.chained.length, this.sim.state.towCapacity());
         if (this.titleOpen) { this.hud.drawTitle(pen, this.sim.state, this.width, this.height, this.time); } else { this.drawHint(pen); }
+        if (this.sim.victory) { this.hud.drawVictory(pen, this.sim.state, this.width, this.height); }
         if (this.intro.visible()) { this.intro.draw(pen, this.width, this.height); }
     }
 
@@ -257,6 +268,7 @@ export class Main extends Layout {
         for (let i = 0; i < sim.world.crates.length; i++) { drawCrate(pen, sim.world.crates[i]); }
         for (let key = 0; key < sim.pads.length; key++) { drawPad(pen, sim.pads[key], key, sim.state, this.time); }
         if (sim.state.unlockedZones >= 2) { drawDronePad(pen, sim.dronePad, sim.state, this.time); }
+        if (sim.state.unlockedZones >= ZONES.length) { drawRocketPad(pen, sim.rocketPad, sim.state, this.time); }
 
         let pose = this.truckPose();
         let tier = sim.state.tier();
@@ -278,7 +290,7 @@ export class Main extends Layout {
         }
         pen.renderer.save();
         if (sim.invulnerable > 0 && <i32>(this.time * 16) % 2 == 0) { pen.alpha(0.55); }
-        drawTruck(pen, pose, sim.truck.radius, tier, sim.state.tierIndex(), this.time);
+        drawTruck(pen, pose, sim.truck.radius, tier, sim.state.tierIndex(), sim.state.truckColor(), this.time);
         pen.pop();
         if (sim.stun > 0) { drawDizzy(pen, pose, this.time); }
         this.drawGuide(pen, pose, tier.bodyScale);

@@ -1,7 +1,7 @@
 // Port of ../../src/state.ts.
 import {
     CHAIN_BASE_CAPACITY, CHAIN_MAX_CAPACITY, CRUSHER_MULT_PER_LEVEL, DRONE_COSTS, MAGNET_BASE_RADIUS, MAGNET_GROWTH_RATE,
-    MAGNET_MAX_BONUS_RADIUS, NITRO_DRAIN_PER_SEC, NITRO_PASSIVE_REFILL_PER_SEC, TRUCK_ACCEL_GAIN, TRUCK_BASE_ACCEL, TRUCK_BASE_SPEED, TRUCK_SPEED_GAIN,
+    MAGNET_MAX_BONUS_RADIUS, NITRO_DRAIN_PER_SEC, NITRO_PASSIVE_REFILL_PER_SEC, PRESTIGE_BONUS, ROCKET_COSTS, ROCKET_COST_GROWTH, TRUCK_ACCEL_GAIN, TRUCK_BASE_ACCEL, TRUCK_BASE_SPEED, TRUCK_SPEED_GAIN,
     UPGRADE_CAP_BY_ZONE, UPGRADE_COST_GROWTH
 } from "./config";
 import { ZONES } from "./world";
@@ -39,6 +39,10 @@ export const TRUCK_TIERS: TruckTier[] = [
     new TruckTier("TITAN RIG", 130, 1.36, 33, 3, 1.24, 0xFFA855F7)
 ];
 
+/// Truck colours for one, two, and three or more stars.
+const PRESTIGE_COLORS: u32[] = [0xFFFACC15, 0xFF22D3EE, 0xFFF472B6];
+export const PRESTIGE_SKINS: string[] = ["Gold Chrome", "Cyber Neon", "Plasma Magenta"];
+
 export class GameState {
     cash: f64 = 0;
     totalEarned: f64 = 0;
@@ -51,6 +55,10 @@ export class GameState {
     /// Progress towards the next gate, 0 to 1.
     zoneProgress: f64 = 0;
     helperDrones: i32 = 0;
+    /// Stars earned by launching the rocket and starting over.
+    prestigeLevel: i32 = 0;
+    /// Stages of the rocket that are built.
+    rocketStage: i32 = 0;
     muted: bool = false;
 
     tierIndex(): i32 {
@@ -88,7 +96,42 @@ export class GameState {
         return <i32>Math.min(<f64>CHAIN_MAX_CAPACITY, <f64>(CHAIN_BASE_CAPACITY + bonus)) + this.tier().bonusCapacity;
     }
 
-    crusherMultiplier(): f64 { return 1 + <f64>(this.levels[CRUSHER] - 1) * CRUSHER_MULT_PER_LEVEL; }
+    crusherMultiplier(): f64 { return (1 + <f64>(this.levels[CRUSHER] - 1) * CRUSHER_MULT_PER_LEVEL) * this.prestigeMultiplier(); }
+
+    prestigeMultiplier(): f64 { return 1 + <f64>this.prestigeLevel * PRESTIGE_BONUS; }
+
+    truckColor(): u32 {
+        if (this.prestigeLevel == 0) { return this.tier().color; }
+        return PRESTIGE_COLORS[min(this.prestigeLevel, PRESTIGE_COLORS.length) - 1];
+    }
+
+    rocketDone(): bool { return this.rocketStage >= ROCKET_COSTS.length; }
+
+    /// Price of the next stage. Ask only while the rocket is unfinished.
+    rocketCost(): f64 { return Math.round(ROCKET_COSTS[this.rocketStage] * Math.pow(ROCKET_COST_GROWTH, <f64>this.prestigeLevel)); }
+
+    canAffordRocket(): bool { return !this.rocketDone() && this.cash >= this.rocketCost(); }
+
+    tryBuildRocket(): bool {
+        if (!this.canAffordRocket()) { return false; }
+        this.cash -= this.rocketCost();
+        this.rocketStage++;
+        return true;
+    }
+
+    /// Starts over with one more star. Only the stars and the sound setting stay.
+    prestige(): void {
+        this.prestigeLevel++;
+        this.cash = 0;
+        this.totalEarned = 0;
+        this.wrecksCrushed = 0;
+        this.unlockedZones = 1;
+        this.zoneProgress = 0;
+        this.helperDrones = 0;
+        this.rocketStage = 0;
+        this.levels = [1, 1, 1, 1];
+        this.addons = [0, 0, 0, 0];
+    }
 
     /// How much a ram counts for, against the rival's speed.
     ramPower(boosting: bool): f64 { return (1 + <f64>this.addons[BULLBAR] * 0.3) * (boosting ? 1.55 : 1); }

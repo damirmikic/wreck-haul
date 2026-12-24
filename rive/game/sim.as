@@ -3,7 +3,7 @@
 import {
     DRONE_PAD_COOLDOWN_SEC, DRONE_PAD_X, DRONE_PAD_Y, FIXED_DT, FULL_LOAD_BONUS, MEGA_HAUL_BONUS_PER_CAR, NITRO_CRUSH_REFILL,
     NITRO_DRAG_REDUCTION, NITRO_SPEED_MULT, PAD_COOLDOWN_SEC,
-    PAD_PULSE_SEC, PAD_RADIUS, PAD_Y, SPEED_STRIP_MULT, ZONE_SIZE
+    PAD_PULSE_SEC, PAD_RADIUS, PAD_Y, ROCKET_COOLDOWN_SEC, ROCKET_PAD_RADIUS, ROCKET_PAD_X, ROCKET_PAD_Y, ROCKET_STAGES, SPEED_STRIP_MULT, ZONE_SIZE
 } from "./config";
 import { Wreck, collectWrecks, stepChain } from "./chain";
 import { Delivery, Drone, createDrones, newDrone, updateDrones } from "./drones";
@@ -71,6 +71,9 @@ export class Sim extends RivalEvents {
         new Pad("ENGINE", 0xFF2ECC71, 660), new Pad("CRUSHER", 0xFFFB7185, 780)
     ];
     dronePad: Pad = new Pad("AI DRONE", 0xFF22D3EE, DRONE_PAD_X, DRONE_PAD_Y);
+    rocketPad: Pad = new Pad("SCRAP ROCKET", GOLD, ROCKET_PAD_X, ROCKET_PAD_Y, ROCKET_PAD_RADIUS);
+    /// Set when the victory screen should open. Whoever shows it clears it again.
+    victory: bool = false;
     feedbacks: Feedback[] = [];
     /// Sounds started since the owner last emptied this.
     sounds: i32[] = [];
@@ -86,6 +89,7 @@ export class Sim extends RivalEvents {
     private time: f64 = 0;
     private flameTimer: f64 = 0;
     private insideDrop: DropOff? = null;
+    private onRocketPad: bool = false;
     private hitStop: f64 = 0;
     private bumpSoundGap: f64 = 0;
 
@@ -112,6 +116,18 @@ export class Sim extends RivalEvents {
             }
             this.drones = createDrones(this.state.helperDrones);
         }
+    }
+
+    /// Gives up everything but the stars and begins again in the scrapyard.
+    prestige(): void {
+        this.state.prestige();
+        this.restore();
+        this.victory = false;
+        this.truck = new Truck(600, 600);
+        this.nitro = 1;
+        this.sounds.push(SFX_UNLOCK);
+        this.vfx.upgradeBurst(this.truck.x, this.truck.y, GOLD);
+        this.feedbacks.push(new Feedback(this.truck.x, this.truck.y - 44, "PRESTIGE " + this.state.prestigeLevel.toString() + " STARTED!", GOLD, 2));
     }
 
     step(moveX: f64, moveY: f64, wantsBoost: bool): void {
@@ -301,6 +317,7 @@ export class Sim extends RivalEvents {
             this.feedbacks.push(new Feedback(pad.x, PAD_Y - PAD_RADIUS, pad.label + " LV." + this.state.levels[key].toString() + "!", pad.color, 0.95));
         }
         this.stepDronePad(dt);
+        this.stepRocketPad(dt);
     }
 
     private stepDronePad(dt: f64): void {
@@ -313,6 +330,30 @@ export class Sim extends RivalEvents {
         this.vfx.upgradeBurst(pad.x, pad.y, pad.color);
         this.shake(4, 0.14);
         this.feedbacks.push(new Feedback(pad.x, pad.y - pad.radius, "DRONE #" + this.drones.length.toString() + " DEPLOYED!", pad.color, 1.25));
+    }
+
+    private stepRocketPad(dt: f64): void {
+        let pad = this.rocketPad;
+        let state = this.state;
+        pad.advance(dt);
+        if (state.unlockedZones < ZONES.length) { return; }
+        let inside = pad.under(this.truck, 0.35);
+        let entered = inside && !this.onRocketPad;
+        this.onRocketPad = inside;
+        if (state.rocketDone()) {
+            if (entered) { this.victory = true; }
+            return;
+        }
+        if (!inside || pad.cooldown > 0 || !state.tryBuildRocket()) { return; }
+        pad.use(ROCKET_COOLDOWN_SEC);
+        this.sounds.push(SFX_UNLOCK);
+        let done = state.rocketDone();
+        this.feedbacks.push(new Feedback(pad.x, pad.y - pad.radius - 6,
+            done ? "ROCKET LAUNCHED!" : "BUILT: " + ROCKET_STAGES[state.rocketStage - 1] + "!", GOLD, 1.5));
+        if (!done) { return; }
+        this.vfx.upgradeBurst(pad.x, pad.y, GOLD);
+        this.shake(11, 0.4);
+        this.victory = true;
     }
 
     // ---- What the rivals do ----

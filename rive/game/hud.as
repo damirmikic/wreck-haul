@@ -1,12 +1,13 @@
-// Port of ../../src/ui/hud.ts and title.ts, plus the nitro and mute buttons. The plate with the tow count
+// Port of ../../src/ui/hud.ts, title.ts and victory.ts, plus the nitro and mute buttons. The plate with the tow count
 // beside the mute button is new.
 import { Gradient, GradientStop, Paint } from "rive/paint";
 import { Path } from "rive/path";
-import { drawTruck, Pose } from "./art";
+import { PRESTIGE_BONUS } from "./config";
+import { drawRocket, drawTruck, Pose } from "./art";
 import { Input, STICK_RADIUS } from "./input";
 import { CENTER, LEFT, Pen, RIGHT, arc, box, fade, shape, verticalGradient, xy } from "./pen";
 import { money } from "./sim";
-import { GameState, TRUCK_TIERS } from "./state";
+import { GameState, PRESTIGE_SKINS, TRUCK_TIERS } from "./state";
 import { ZONES } from "./world";
 
 const PLATE_HEIGHT: f64 = 56;
@@ -16,7 +17,15 @@ const MUTE_X: f64 = 12;
 const MUTE_Y: f64 = 76;
 const MUTE_SIZE: f64 = 38;
 const CARD_W: f64 = 360;
-const CARD_H: f64 = 318;
+const CARD_H: f64 = 338;
+const VICTORY_H: f64 = 404;
+const VICTORY_BUTTON_Y: f64 = 294;
+const KEEP_BUTTON_Y: f64 = 350;
+
+// What `victoryButton` finds.
+export const NO_BUTTON: i32 = 0;
+export const PRESTIGE: i32 = 1;
+export const KEEP_ROAMING: i32 = 2;
 
 /// A plate with the given corners cut off: 1 top left, 2 top right, 4 bottom right, 8 bottom left.
 function plate(path: Path, x: f64, y: f64, w: f64, h: f64, cut: f64, corners: i32): void {
@@ -33,6 +42,7 @@ export class Hud {
     private nitroBody: Paint = new Paint();
     private steel: Paint = new Paint();
     private cardMetal: Paint = new Paint();
+    private victoryMetal: Paint = new Paint();
     private button: Paint = new Paint();
     private shade: Paint = new Paint();
 
@@ -43,6 +53,7 @@ export class Hud {
         this.nitroBody.gradient = verticalGradient(NITRO_H, 0xFF0C1322, 0xFF0C1322);
         this.steel.gradient = verticalGradient(MUTE_SIZE, 0xFF334155, 0xFF1E293B);
         this.cardMetal.gradient = verticalGradient(CARD_H, 0xFF272E38, 0xFF151921);
+        this.victoryMetal.gradient = verticalGradient(VICTORY_H, 0xFF272E38, 0xFF151921);
         this.button.gradient = verticalGradient(48, 0xFFFBBF24, 0xFFD97706);
         this.shade.gradient = Gradient.radial(xy(0, 0), 1, [GradientStop(0, fade(0xFF0F172A, 0.62)), GradientStop(1, fade(0xFF020617, 0.88))]);
     }
@@ -79,8 +90,13 @@ export class Hud {
         pen.text("$", 27, h / 2, 11, 900, 0xFF78350F);
         let cash = shortMoney(state.cash, compact);
         let cashSize: f64 = compact ? 15 : 20;
-        pen.text(cash, 44.5, h / 2 + 2, cashSize, 900, 0xFF07090D, LEFT);
-        pen.text(cash, 43, h / 2, cashSize, 900, 0xFFFDE047, LEFT);
+        let cashY = state.prestigeLevel > 0 ? 21 : h / 2;
+        pen.text(cash, 44.5, cashY + 2, cashSize, 900, 0xFF07090D, LEFT);
+        pen.text(cash, 43, cashY, cashSize, 900, 0xFFFDE047, LEFT);
+        if (state.prestigeLevel > 0) {
+            pen.star(48, 41, 5, 0xFFFBBF24);
+            pen.text(state.prestigeLevel.toString() + " · ×" + oneDecimal(state.prestigeMultiplier()), 56, 41, 10, 800, 0xFFFBBF24, LEFT);
+        }
 
         this.drawGateGauge(pen, state, zone, w * (compact ? 0.51 : 0.47), compact);
         this.drawNextTruck(pen, state, w - 18, compact);
@@ -244,39 +260,37 @@ export class Hud {
         pen.pop();
     }
 
-    drawTitle(pen: Pen, state: GameState, width: f64, height: f64, time: f64): void {
+    /// Dims the game and opens a card in the middle. Close it with `endCard`.
+    private beginCard(pen: Pen, height: f64, metal: Paint, edge: u32, viewWidth: f64, viewHeight: f64): void {
         let backdrop = pen.path();
-        let reach = Math.hypot(width, height) / 2;
-        box(backdrop, -width / 2 / reach, -height / 2 / reach, width / reach, height / reach);
-        pen.push(width / 2, height / 2, 0, reach, reach);
+        let reach = Math.hypot(viewWidth, viewHeight) / 2;
+        box(backdrop, -viewWidth / 2 / reach, -viewHeight / 2 / reach, viewWidth / reach, viewHeight / reach);
+        pen.push(viewWidth / 2, viewHeight / 2, 0, reach, reach);
         pen.fillWith(backdrop, this.shade);
         pen.pop();
 
-        let fit = Math.min(1, Math.min((width - 32) / CARD_W, (height - 32) / CARD_H));
-        pen.push(width / 2, height / 2, 0, fit, fit);
-        pen.push(-CARD_W / 2, -CARD_H / 2);
+        let fit = cardFit(height, viewWidth, viewHeight);
+        pen.push(viewWidth / 2, viewHeight / 2, 0, fit, fit);
+        pen.push(-CARD_W / 2, -height / 2);
         let card = pen.path();
-        plate(card, 0, 0, CARD_W, CARD_H, 10, 5);
-        pen.fillWith(card, this.cardMetal);
+        plate(card, 0, 0, CARD_W, height, 10, 5);
+        pen.fillWith(card, metal);
         pen.renderer.save();
         pen.clip(card);
         this.hazardStrip(pen, 0);
-        this.hazardStrip(pen, CARD_H - 8);
+        this.hazardStrip(pen, height - 8);
         pen.pop();
-        pen.stroke(card, 0xFFF59E0B, 2);
+        pen.stroke(card, edge, 2);
+    }
 
-        let middle = CARD_W / 2;
-        drawTruck(pen, new Pose(middle, 50, 0), 22, state.tier(), state.tierIndex(), time);
-        pen.text("SCRAP HAULER", middle, 101, 34, 900, 0xFF78350F);
-        pen.text("SCRAP HAULER", middle, 97, 34, 900, 0xFFFDE047);
-        pen.text("MAGNET · TOW · CRUSH", middle, 128, 11, 800, 0xFF38BDF8, CENTER, 1.6);
+    private endCard(pen: Pen): void {
+        pen.pop();
+        pen.pop();
+    }
 
-        pen.rect(22, 146, CARD_W - 44, 74, 0xFF0C1017);
-        pen.strokeRect(22, 146, CARD_W - 44, 74, 0xFF334155, 1);
-        this.hintRow(pen, middle, 168, ["WASD", "ARROWS", "DRAG"], "Steer");
-        this.hintRow(pen, middle, 197, ["SPACE", "SHIFT"], "Nitro boost");
-
-        pen.push(22, 238);
+    /// The amber button of a card.
+    private bigButton(pen: Pen, y: f64): void {
+        pen.push(22, y);
         let edge = pen.path();
         plate(edge, 0, 4, CARD_W - 44, 48, 7, 5);
         pen.fill(edge, 0xFF78350F);
@@ -284,14 +298,87 @@ export class Hud {
         plate(button, 0, 0, CARD_W - 44, 48, 7, 5);
         pen.fillWith(button, this.button);
         pen.stroke(button, 0xFF090B0F, 2);
-        let label = state.wrecksCrushed > 0 || state.cash > 0 ? "CONTINUE HAULING" : "START ENGINE";
+        pen.pop();
+    }
+
+    drawTitle(pen: Pen, state: GameState, width: f64, height: f64, time: f64): void {
+        this.beginCard(pen, CARD_H, this.cardMetal, 0xFFF59E0B, width, height);
+        let middle = CARD_W / 2;
+        drawTruck(pen, new Pose(middle, 42, 0), 22, state.tier(), state.tierIndex(), state.truckColor(), time);
+        if (state.prestigeLevel > 0) {
+            let tag = "PRESTIGE " + state.prestigeLevel.toString();
+            let half = pen.textWidth(tag, 11, 900) / 2 + 18;
+            pen.rect(middle - half, 70, half * 2, 19, 0xFF451A03);
+            pen.strokeRect(middle - half, 70, half * 2, 19, 0xFFF59E0B, 1);
+            pen.star(middle - half + 12, 80, 5, 0xFFFDE047);
+            pen.text(tag, middle + 7, 79.5, 11, 900, 0xFFFDE047);
+        }
+        pen.text("SCRAP HAULER", middle, 115, 34, 900, 0xFF78350F);
+        pen.text("SCRAP HAULER", middle, 111, 34, 900, 0xFFFDE047);
+        pen.text("MAGNET · CRUSH · OUT-RAM RIVALS", middle, 143, 11, 800, 0xFF38BDF8, CENTER, 1.6);
+
+        pen.rect(22, 162, CARD_W - 44, 74, 0xFF0C1017);
+        pen.strokeRect(22, 162, CARD_W - 44, 74, 0xFF334155, 1);
+        this.hintRow(pen, middle, 184, ["WASD", "ARROWS", "DRAG"], "Steer Rig");
+        this.hintRow(pen, middle, 213, ["SPACE", "SHIFT"], "Nitro Boost & Ram Rivals");
+
+        this.bigButton(pen, 258);
+        let started = state.wrecksCrushed > 0 || state.cash > 0 || state.prestigeLevel > 0;
+        let label = started ? "CONTINUE HAULING" : "START ENGINE";
         let half = pen.textWidth(label, 17, 900) / 2;
-        let x = (CARD_W - 44) / 2 + 10;
-        pen.text(label, x, 24, 17, 900, 0xFF111827);
-        pen.poly([x - half - 22, 17, x - half - 9, 24, x - half - 22, 31], 0xFF111827);
+        let x = middle + 10;
+        pen.text(label, x, 282, 17, 900, 0xFF111827);
+        pen.poly([x - half - 22, 275, x - half - 9, 282, x - half - 22, 289], 0xFF111827);
+        this.endCard(pen);
+    }
+
+    drawVictory(pen: Pen, state: GameState, width: f64, height: f64): void {
+        this.beginCard(pen, VICTORY_H, this.victoryMetal, 0xFFFACC15, width, height);
+        let middle = CARD_W / 2;
+        pen.push(middle, 48, 0, 1.3, 1.3);
+        drawRocket(pen, 3);
         pen.pop();
-        pen.pop();
-        pen.pop();
+        pen.text("SCRAP ROCKET LAUNCHED!", middle, 78, 22, 900, 0xFFFDE047);
+        pen.text("All 4 zones conquered & Scrap Rocket complete.", middle, 101, 12, 600, 0xFF94A3B8);
+
+        pen.rect(22, 118, CARD_W - 44, 78, 0xFF0C1017);
+        pen.strokeRect(22, 118, CARD_W - 44, 78, 0xFF334155, 1);
+        this.tally(pen, 136, "WRECKS CRUSHED", money(state.wrecksCrushed).substring(1), 0xFFF8FAFC);
+        this.tally(pen, 157, "RUN CASH EARNED", money(state.totalEarned), 0xFFFDE047);
+        this.tally(pen, 178, "MULTIPLIER", "×" + oneDecimal(state.prestigeMultiplier()), 0xFFF8FAFC);
+
+        let next = state.prestigeLevel + 1;
+        pen.rect(22, 210, CARD_W - 44, 70, fade(0xFFFACC15, 0.1));
+        pen.strokeRect(22, 210, CARD_W - 44, 70, 0xFFF59E0B, 1);
+        pen.text("PRESTIGE " + next.toString() + " REWARDS", middle, 226, 13, 900, 0xFFFDE047);
+        pen.text("Permanent ×" + oneDecimal(1 + <f64>next * PRESTIGE_BONUS) + " Cash + " + PRESTIGE_SKINS[min(next, PRESTIGE_SKINS.length) - 1] + " Rig Skin",
+            middle, 246, 11.5, 700, 0xFFE2E8F0);
+        pen.text("Resets cash, zones, drones & pads", middle, 264, 10, 600, 0xFF94A3B8);
+
+        this.bigButton(pen, VICTORY_BUTTON_Y);
+        pen.text("PRESTIGE: NEW CONTRACT", middle + 10, VICTORY_BUTTON_Y + 24, 14, 900, 0xFF111827);
+        pen.star(middle + 10 - pen.textWidth("PRESTIGE: NEW CONTRACT", 14, 900) / 2 - 14, VICTORY_BUTTON_Y + 24, 8, 0xFF111827);
+        let keep = pen.path();
+        plate(keep, 22, KEEP_BUTTON_Y, CARD_W - 44, 34, 7, 5);
+        pen.fill(keep, 0xFF283548);
+        pen.stroke(keep, 0xFF64748B, 2);
+        pen.text("KEEP FREE-ROAMING", middle, KEEP_BUTTON_Y + 17, 12, 900, 0xFFE2E8F0);
+        this.endCard(pen);
+    }
+
+    private tally(pen: Pen, y: f64, label: string, value: string, color: u32): void {
+        pen.text(label, 34, y, 12, 600, 0xFF94A3B8, LEFT);
+        pen.text(value, CARD_W - 34, y, 12, 800, color, RIGHT);
+    }
+
+    /// Which button of the victory screen is at a point of the view.
+    victoryButton(x: f64, y: f64, width: f64, height: f64): i32 {
+        let fit = cardFit(VICTORY_H, width, height);
+        let cardX = (x - width / 2) / fit + CARD_W / 2;
+        let cardY = (y - height / 2) / fit + VICTORY_H / 2;
+        if (cardX < 22 || cardX > CARD_W - 22) { return NO_BUTTON; }
+        if (cardY >= VICTORY_BUTTON_Y && cardY <= VICTORY_BUTTON_Y + 48) { return PRESTIGE; }
+        return cardY >= KEEP_BUTTON_Y && cardY <= KEEP_BUTTON_Y + 34 ? KEEP_ROAMING : NO_BUTTON;
     }
 
     private hazardStrip(pen: Pen, y: f64): void {
@@ -325,4 +412,14 @@ function shortMoney(value: f64, compact: bool): string {
     if (!compact || value < 100000) { return money(value); }
     if (value >= 1000000) { return money(Math.floor(value / 1000000)) + "." + (<i32>(value % 1000000 / 100000)).toString() + "M"; }
     return money(Math.floor(value / 1000)) + "." + (<i32>(value % 1000 / 100)).toString() + "k";
+}
+
+/// How much a card shrinks to fit the view.
+function cardFit(cardHeight: f64, width: f64, height: f64): f64 {
+    return Math.min(1, Math.min((width - 32) / CARD_W, (height - 32) / cardHeight));
+}
+
+function oneDecimal(value: f64): string {
+    let tenths = <i32>Math.round(value * 10);
+    return (tenths / 10).toString() + "." + (tenths % 10).toString();
 }

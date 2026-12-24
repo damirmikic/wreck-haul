@@ -1,6 +1,6 @@
 // Port of the scrapyard's drawings in ../../src/world/art.ts.
 import { Gradient, GradientStop, Paint } from "rive/paint";
-import { CRATE_SIZE, CRUSHER_H, CRUSHER_W, DRONE_COSTS, PAD_COOLDOWN_SEC, PAD_RADIUS, PAD_Y, UPGRADE_ABSOLUTE_MAX_LEVEL } from "./config";
+import { CRATE_SIZE, CRUSHER_H, CRUSHER_W, DRONE_COSTS, PAD_COOLDOWN_SEC, PAD_RADIUS, PAD_Y, ROCKET_STAGES, UPGRADE_ABSOLUTE_MAX_LEVEL } from "./config";
 import { BUS, CONTAINER, FORKLIFT, HUMVEE, MUSCLE, PICKUP, SEDAN, TANK, Wreck } from "./chain";
 import { Drone } from "./drones";
 import { Pen, arc, box, fade, shape, xy } from "./pen";
@@ -144,6 +144,46 @@ export function drawDronePad(pen: Pen, pad: Pad, state: GameState, time: f64): v
         maxed ? 0xFFC084FC : affordable ? 0xFFFFD166 : 0xFF94A3B8);
 }
 
+/// The rocket as far as it is built, standing on `y` = 8.
+export function drawRocket(pen: Pen, stage: i32): void {
+    if (stage >= 1) { pen.rect(-14, 2, 28, 6, 0xFF64748B); }
+    if (stage >= 2) {
+        pen.rect(-6, -12, 12, 14, 0xFFE2E8F0);
+        pen.poly([-6, -2, -12, 4, -6, 4], 0xFFEF4444);
+        pen.poly([6, -2, 12, 4, 6, 4], 0xFFEF4444);
+    }
+    if (stage >= 3) { pen.poly([0, -22, -6, -12, 6, -12], 0xFFFACC15); }
+}
+
+export function drawRocketPad(pen: Pen, pad: Pad, state: GameState, time: f64): void {
+    let x = pad.x;
+    let y = pad.y;
+    let done = state.rocketDone();
+    let affordable = state.canAffordRocket();
+    if (pad.pulse > 0) { pen.strokeCircle(x, y, pad.radius + (1 - pad.pulse) * 38, fade(pad.color, pad.pulse), 5); }
+    if (affordable || done) {
+        let glow = 0.5 + 0.5 * Math.sin(time * 5);
+        pen.strokeCircle(x, y, pad.radius + 6 + glow * 4, fade(pad.color, 0.28 + glow * 0.35), 3.5);
+    }
+    pen.circle(x, y, pad.radius, 0xFF0F172A);
+    pen.strokeCircle(x, y, pad.radius, affordable || done ? pad.color : 0xFF64748B, 3.5);
+    pen.push(x, y - 14);
+    if (state.rocketStage == 0) {
+        // Nothing stands yet, so the plan of the rocket shows through.
+        pen.renderer.save();
+        pen.alpha(0.35);
+        drawRocket(pen, ROCKET_STAGES.length);
+        pen.pop();
+    } else {
+        drawRocket(pen, state.rocketStage);
+    }
+    pen.pop();
+    pen.text(done ? "PRESTIGE" : pad.label, x, y + 4, 9.5, 900, 0xFFFEF08A);
+    pen.text(done ? "DRIVE ON TO LAUNCH" : "Stage " + state.rocketStage.toString() + "/" + ROCKET_STAGES.length.toString(),
+        x, y + 16, done ? 7.5 : 9, 700, 0xFF94A3B8);
+    pen.text(done ? "READY!" : money(state.rocketCost()), x, y + 29, 11, 900, done ? 0xFF4ADE80 : affordable ? 0xFFFFD166 : 0xFF94A3B8);
+}
+
 export function drawDrone(pen: Pen, drone: Drone, pose: Pose, carried: Pose?, time: f64): void {
     if (carried != null) { dashedLine(pen, pose.x, pose.y, carried.x, carried.y, 6, 4, fade(0xFF22D3EE, 0.78), 3); }
     pen.push(pose.x, pose.y, pose.angle);
@@ -267,7 +307,7 @@ export function drawWreck(pen: Pen, wreck: Wreck, pose: Pose, time: f64): void {
 
 const BEAM: Paint = new Paint();
 
-export function drawTruck(pen: Pen, pose: Pose, radius: f64, tier: TruckTier, tierIndex: i32, time: f64): void {
+export function drawTruck(pen: Pen, pose: Pose, radius: f64, tier: TruckTier, tierIndex: i32, color: u32, time: f64): void {
     let scale = tier.bodyScale;
     let len = radius * 2.35 * scale;
     let wid = radius * 1.48 * scale;
@@ -300,7 +340,7 @@ export function drawTruck(pen: Pen, pose: Pose, radius: f64, tier: TruckTier, ti
     pen.line(-hl + 4, hw * 0.48, -2, hw * 0.25, 0xFF94A3B8, 2.6);
     pen.circle(-hl + 2, 0, 4.5 * scale, fade(0xFF38BDF8, 0.6 + 0.4 * Math.sin(time * 8)));
 
-    pen.rect(-2, -hw, hl + 2, wid, tier.color);
+    pen.rect(-2, -hw, hl + 2, wid, color);
     pen.rect(-1, -hw + 2, hl, wid * 0.28, fade(0xFFFFFFFF, 0.2));
     pen.rect(hl * 0.28, -hw + 4, hl * 0.42, wid - 8, 0xFF0F172A);
     pen.poly([hl * 0.34, -hw + 5, hl * 0.56, -hw + 5, hl * 0.42, hw - 5, hl * 0.3, hw - 5], fade(0xFFBAE6FD, 0.28));

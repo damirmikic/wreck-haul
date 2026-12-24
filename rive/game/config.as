@@ -73,3 +73,13 @@ export const CRATES_PER_ZONE: i32 = 6;
 export const CRATE_SIZE: f64 = 22;
 export const CRATE_RESPAWN_MIN_SEC: f64 = 10;
 export const CRATE_RESPAWN_MAX_SEC: f64 = 16;
+
+export const ROCKET_STAGES: string[] = ["ROCKET FRAME", "THRUSTERS", "LAUNCH CORE"];
+export const ROCKET_COSTS: f64[] = [15000, 45000, 120000];
+/// Each prestige makes the next rocket this many times as expensive.
+export const ROCKET_COST_GROWTH: f64 = 1.6;
+export const ROCKET_PAD_X: f64 = 600;
+export const ROCKET_PAD_Y: f64 = 465;
+export const ROCKET_PAD_RADIUS: f64 = 50;
+export const ROCKET_COOLDOWN_SEC: f64 = 0.85;
+export const PRESTIGE_BONUS: f64 = 0.5;
